@@ -17,7 +17,7 @@ const NUT = ['k', 'p', 'c', 'f', 'fib', 'sug', 'add', 'sat', 'na'];
 
 /* ---------- storage ---------- */
 const STORE = 'plateful.v1';
-const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1, body: {} }, foods: [], log: {}, health: {}, weight: {} });
+const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1, body: {} }, foods: [], log: {}, health: {}, weight: {}, miss: [] });
 function merge(o) { const b = blank(); return { ...b, ...o, set: { ...b.set, ...(o.set || {}) } }; }
 let S = blank(), hadData = false;
 try { const t = localStorage.getItem(STORE); if (t) { S = merge(JSON.parse(t)); hadData = true; } } catch (e) {}
@@ -128,7 +128,8 @@ function vFoods() {
   const rec = S.foods.filter(f => f.items), fav = S.foods.filter(f => f.fav && !f.items), own = S.foods.filter(f => !f.fav && !f.items);
   const block = (h, l, none) => `<section><h2>${h}</h2>${l.map(f => foodRow(f, f.items ? 'editRecipe' : f.own ? 'editFood' : 'open')).join('') || `<p class="soft" style="margin-top:6px">${none}</p>`}</section>`;
   return `<div class="hero"><h1 style="font-size:36px;margin:12px 0 14px">My foods</h1><div class="two"><button style="background:var(--b);color:#2b1320;font-weight:700" data-a="newRecipe">New recipe</button><button style="background:#ffffff24;font-weight:700" data-a="newFood">New food</button></div></div>
-  ${block('Recipes', rec, 'Add ingredients once, then log a serving in one tap.')}${block('Favorites', fav, 'Open any food and tap the star to keep it here.')}${own.length ? block('Saved foods', own, '') : ''}`;
+  ${block('Recipes', rec, 'Add ingredients once, then log a serving in one tap.')}${block('Favorites', fav, 'Open any food and tap the star to keep it here.')}${own.length ? block('Saved foods', own, '') : ''}
+  ${S.miss.length ? `<section><h2>Missing list</h2><p class="soft" style="margin:6px 0">Foods to ask for in the next update.</p>${S.miss.map((m, i) => `<div class="row"><span class="x" style="overflow-wrap:anywhere">${esc(m)}</span><button class="alt" data-a="unmiss" data-v="${i}" aria-label="Remove ${esc(m)}">Remove</button></div>`).join('<div style="height:8px"></div>')}<button class="go wide" style="margin-top:14px" data-a="copyMiss">Copy the list</button></section>` : ''}`;
 }
 function vTrends() {
   const W = Object.entries(S.weight).sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-90), u = S.set.unit;
@@ -207,7 +208,8 @@ function results() {
   if (!words.length) { el.innerHTML = block('Favorites', S.foods.filter(f => f.fav)) + block('Recent', recents().map(e => e.food).filter(f => !S.foods.some(x => x.id === f.id && x.fav))) + block('Recipes', S.foods.filter(f => f.items && !f.fav)) || '<p class="soft" style="margin-top:14px">Search for a food, or scan its barcode. Foods you use will show up here.</p>'; return; }
   const mine = [...new Map([...recents().map(e => e.food), ...S.foods].map(f => [f.id, f])).values()].filter(hit), ids = new Set(mine.map(f => f.id)), menu = MENU.filter(f => hit(f) && !ids.has(f.id));
   el.innerHTML = block('Yours', mine) + block('Common foods', BASIC.filter(f => hit(f) && !ids.has(f.id))) + block('Restaurants', menu.slice(0, 40)) + (menu.length > 40 ? '<p class="soft">Add a word, such as a restaurant name, to narrow this down.</p>' : '')
-    + (remote.q === q ? block('USDA database', remote.list.filter(f => !ids.has(f.id))) + `<p class="soft" style="margin-top:12px">${esc(remote.msg)}</p>` : `<button class="alt wide" style="margin-top:14px" data-a="online">Search the USDA database for "${esc(q)}"</button>`);
+    + (remote.q === q ? block('USDA database', remote.list.filter(f => !ids.has(f.id))) + `<p class="soft" style="margin-top:12px">${esc(remote.msg)}</p>` : `<button class="alt wide" style="margin-top:14px" data-a="online">Search the USDA database for "${esc(q)}"</button>`)
+    + `<div class="card" style="margin-top:16px"><b>Not here?</b><div class="stackv" style="gap:8px;margin-top:8px"><button class="go" data-a="newFood">Add "${esc(q.trim())}" myself</button><button class="alt" style="background:var(--bg)" data-a="missing" ${S.miss.includes(q.trim()) ? 'disabled' : ''}>${S.miss.includes(q.trim()) ? 'On the missing list' : 'Put it on the missing list'}</button></div></div>`;
 }
 const NET = "Couldn't reach the food database. Check the connection and try again.";
 async function online() {
@@ -467,7 +469,10 @@ const A = {
   repeat(m) { const l = entries(shift(cur, -1)).filter(e => e.meal === m).map(e => ({ ...JSON.parse(JSON.stringify(e)), id: uid() })); (S.log[cur] ||= []).push(...l); save(); render(); },
   star(v, b) { const i = S.foods.findIndex(x => x.id === P.food.id); if (i < 0) S.foods.push({ ...strip(P.food), fav: 1 }); else { const f = S.foods[i]; f.fav = f.fav ? 0 : 1; if (!f.fav && !f.own && !f.items) S.foods.splice(i, 1); } save(); const on = S.foods.some(x => x.id === P.food.id && x.fav); b.textContent = on ? '★ Favorite' : '☆ Favorite'; b.setAttribute('aria-pressed', on); },
   online, scan() { push(scanSheet); }, label() { push(labelSheet); }, quick() { push(quickSheet); }, snap() { $('#snapFile').click(); }, labelPhoto() { $('#labelFile').click(); },
-  newFood() { foodForm({ name: q }); }, editFood(v) { const f = byId(v); foodForm({ ...f.raw, id: f.id, code: f.code }); },
+  newFood() { foodForm({ name: stack.length ? q.trim() : '' }); },
+  missing() { const m = q.trim(); if (m && !S.miss.includes(m)) { S.miss.push(m); save(); results(); toast('Added to the missing list in My foods'); } },
+  unmiss(v) { S.miss.splice(+v, 1); save(); render(); },
+  async copyMiss() { try { await navigator.clipboard.writeText('Plateful is missing:\n' + S.miss.map(m => '- ' + m).join('\n')); toast('Copied. Paste it into a text.'); } catch (e) { toast('Copying was blocked.'); } }, editFood(v) { const f = byId(v); foodForm({ ...f.raw, id: f.id, code: f.code }); },
   delFood() { const i = S.foods.findIndex(f => f.id === F.id), f = S.foods.splice(i, 1)[0]; save(); done(); toast('Deleted ' + f.name, 'Undo', () => { S.foods.push(f); save(); render(); }); },
   newRecipe() { R = { name: '', portions: 4, items: [] }; stack = []; push(recipeSheet); },
   editRecipe(v) { const f = byId(v); R = { id: f.id, name: f.name, portions: f.portions, items: [...f.items] }; stack = []; push(recipeSheet); },
