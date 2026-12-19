@@ -17,7 +17,7 @@ const NUT = ['k', 'p', 'c', 'f', 'fib', 'sug', 'add', 'sat', 'na'];
 
 /* ---------- storage ---------- */
 const STORE = 'plateful.v1';
-const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '' }, foods: [], log: {}, health: {}, weight: {} });
+const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1 }, foods: [], log: {}, health: {}, weight: {} });
 function merge(o) { const b = blank(); return { ...b, ...o, set: { ...b.set, ...(o.set || {}) } }; }
 let S = blank(), hadData = false;
 try { const t = localStorage.getItem(STORE); if (t) { S = merge(JSON.parse(t)); hadData = true; } } catch (e) {}
@@ -51,7 +51,30 @@ function dayScore(list) {
 }
 const badge = s => `<span class="sc ${s == null ? '' : s >= 7 ? 'hi' : s >= 4 ? 'mid' : 'lo'}" aria-label="${s == null ? 'No score' : 'Score ' + s + ' of 10'}">${s ?? '–'}</span>`;
 const entries = k => S.log[k] || [];
-function budget(k) { return (S.set.target || 0) + Math.round((S.health[k]?.burned || 0) * S.set.back / 100); }
+
+/* Points: Plateful's own measure. 50 calories is 1 point, less for high-scoring foods (30% off at 10) and more for low ones (24% extra at 1). */
+const pts = () => S.set.mode !== 'kcal';
+const toPts = (food, k) => { const s = score(food); return Math.round(k / 50 * (s == null ? 1 : 1.3 - .06 * s)); };
+const U = e => pts() ? toPts(e.food, eat(e).k) : eat(e).k;
+const total = l => l.reduce((a, e) => a + U(e), 0);
+const inU = k => pts() ? Math.round(k / 50) : Math.round(k);
+const unit = n => pts() ? (n === 1 ? 'point' : 'points') : 'calories';
+const goal = i => S.set.goal[i] || (S.set.target || 0) * { p: .2 / 4, c: .5 / 4, f: .3 / 9 }[i];
+const week = k => { const s = shift(k, -day(k).getDay()); return Array.from({ length: 7 }, (_, i) => shift(s, i)); };
+/* Food uses the daily budget first, then activity, then the weekly extra (Sunday to Saturday). */
+function usage(k) {
+  const E = total(entries(k)), D = inU(S.set.target || 0), A = inU((S.health[k]?.burned || 0) * S.set.back / 100), over = Math.max(0, E - D), act = Math.min(over, A);
+  return { E, D, A, act, wk: over - act };
+}
+function status(k) {
+  const u = usage(k), before = week(k).filter(d => d < k).reduce((a, d) => a + usage(d).wk, 0), pool = Math.max(0, inU(S.set.week) - before);
+  return { ...u, actLeft: u.A - u.act, weekLeft: Math.max(0, pool - u.wk), over: Math.max(0, u.wk - pool) };
+}
+function streak() {
+  let k = today(), n = 0; if (!entries(k).length) k = shift(k, -1);
+  while (entries(k).length) { n++; k = shift(k, -1); }
+  const c = S.set.carry; return n + (c && k < c.from ? c.n : 0);
+}
 
 /* ---------- views ---------- */
 let view = 'today', cur = today(), lastToday = today();
@@ -61,32 +84,35 @@ function render() {
     : `<button class="add" data-a="add" aria-label="Add food">+</button>`).join('');
   $('#app').innerHTML = { today: vToday, foods: vFoods, trends: vTrends, set: vSet }[view]();
 }
-function plate(list, bud) {
-  const R = 132, C = 2 * Math.PI * R, tot = sum(list).k, den = Math.max(bud, tot, 1);
+function plate(list, st) {
+  const R = 132, C = 2 * Math.PI * R, tot = st.E, bud = st.D, den = Math.max(bud, tot, 1);
   let at = 0;
   const arcs = MEALS.map(([m]) => {
-    const len = sum(list.filter(e => e.meal === m)).k / den * C, o = at; at += len;
+    const len = total(list.filter(e => e.meal === m)) / den * C, o = at; at += len;
     return len > 1 ? `<circle cx="160" cy="160" r="${R}" fill="none" style="stroke:${COL[m]}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 3)} ${C}" stroke-dashoffset="${-o}" transform="rotate(-90 160 160)"/>` : '';
   }).join('');
   const left = bud - tot;
-  return `<svg class="plate" viewBox="0 0 320 320" role="img" aria-label="${r0(tot)} of ${r0(bud)} calories eaten">
+  return `<svg class="plate" viewBox="0 0 320 320" role="img" aria-label="${r0(tot)} of ${r0(bud)} ${unit(bud)} eaten">
   <ellipse cx="160" cy="168" rx="154" ry="152" fill="#4e0d2b"/><circle cx="160" cy="160" r="154" fill="#fff"/><circle cx="160" cy="160" r="${R}" fill="none" stroke="#f0e2e8" stroke-width="22"/>${arcs}
   <circle cx="160" cy="160" r="108" fill="#fdf8fa" stroke="#eadfe4" stroke-width="2"/>
-  <text x="160" y="166" text-anchor="middle" font-size="62" font-weight="700" fill="#2b1320">${r0(Math.abs(left))}</text>
-  <text x="160" y="194" text-anchor="middle" font-size="19" fill="#6d5160">${left >= 0 ? 'calories left' : 'calories over'}</text>
+  <text x="160" y="166" text-anchor="middle" font-size="62" font-weight="700" fill="#2b1320">${r0(left >= 0 ? left : st.over || -left)}</text>
+  <text x="160" y="194" text-anchor="middle" font-size="19" fill="#6d5160">${left >= 0 ? unit(left) + ' left' : st.over ? unit(st.over) + ' over' : 'from extras'}</text>
   <text x="160" y="112" text-anchor="middle" font-size="16" fill="#6d5160">${r0(tot)} of ${r0(bud)}</text></svg>`;
 }
 function vToday() {
-  const L = entries(cur), t = sum(L), h = S.health[cur] || {}, sc = dayScore(L), now = today();
+  const L = entries(cur), t = sum(L), h = S.health[cur] || {}, sc = dayScore(L), now = today(), st = status(cur), run = streak();
   const label = cur === now ? 'Today' : cur === shift(now, -1) ? 'Yesterday' : day(cur).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   return `<div class="hero"><div class="date"><button data-a="day" data-v="-1" aria-label="Previous day">‹</button><b>${label}</b><button data-a="day" data-v="1" aria-label="Next day" ${cur >= now ? 'disabled' : ''}>›</button></div>
-  ${S.set.target ? plate(L, budget(cur)) : `<form id="setup" class="stackv" style="padding:30px 6px"><h1 style="font-size:38px;line-height:1.05">What's your daily calorie target?</h1><input id="f-first" type="number" inputmode="numeric" min="1" placeholder="Calories per day" aria-label="Calories per day" style="background:#fff;color:#2b1320" required><button class="go" style="background:var(--b);color:#2b1320">Start tracking</button><p style="color:#f3d3e0;font-size:14px">A doctor or dietitian can help pick a number. You can change it any time in Settings.</p></form>`}
-  <div class="macros"><div><b>${r0(t.p)} g</b><span>Protein</span></div><div><b>${r0(t.c)} g</b><span>Carbs</span></div><div><b>${r0(t.f)} g</b><span>Fat</span></div><div><b>${sc == null ? '–' : sc + '/10'}</b><span>Score</span></div></div></div>
+  <div class="week">${week(cur).map(k => { const n = entries(k).length, u = n && usage(k); return `<button data-a="goto" data-v="${k}" ${k > now ? 'disabled' : ''} ${k === cur ? 'aria-current="date"' : ''} aria-label="${day(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${n ? ', logged' : ''}"><span>${day(k).toLocaleDateString(undefined, { weekday: 'narrow' })}</span><b>${day(k).getDate()}</b><i class="${!n ? '' : u.wk ? 'some' : 'in'}"></i></button>`; }).join('')}</div>
+  ${S.set.target ? plate(L, st) : `<form id="setup" class="stackv" style="padding:30px 6px"><h1 style="font-size:38px;line-height:1.05">What's your daily calorie target?</h1><input id="f-first" type="number" inputmode="numeric" min="1" placeholder="Calories per day" aria-label="Calories per day" style="background:#fff;color:#2b1320" required><button class="go" style="background:var(--b);color:#2b1320">Start tracking</button><p style="color:#f3d3e0;font-size:14px">A doctor or dietitian can help pick a number. You can change it any time in Settings.</p></form>`}
+  ${S.set.target ? `<div class="tiles"><div><b>${r0(st.actLeft)}</b><span>Activity left</span></div><div><b>${sc == null ? '–' : sc + '/10'}</b><span>Score</span></div><div><b>${S.set.week ? r0(st.weekLeft) : '–'}</b><span>Weekly extra</span></div></div>
+  <div class="macros">${[['Protein', t.p, goal('p'), ' g'], ['Carbs', t.c, goal('c'), ' g'], ['Fat', t.f, goal('f'), ' g'], ['Calories', t.k, S.set.target, '']].map(([n, v, g, x]) => `<div><span>${n}</span><div class="bar"><i style="width:${Math.min(100, v / g * 100)}%"></i></div><b>${r0(v)}</b><span>of ${r0(g)}${x}</span></div>`).join('')}</div>` : ''}
+  <div class="foot">${S.set.streak && run ? `<span>${r0(run)} ${run === 1 ? 'day' : 'days'} logged in a row</span>` : '<span></span>'}<button data-a="scanNow">Scan barcode</button></div></div>
   ${S.sample ? `<section><div class="card row"><span class="x soft">Sample day, so you can look around. Camera scanning and the online food databases work only in the installed app.</span><button class="alt" data-a="wipeSample">Clear</button></div></section>` : ''}
   <section style="padding-top:6px">${MEALS.map(([m, name]) => {
     const l = L.filter(e => e.meal === m), prev = !l.length && entries(shift(cur, -1)).some(e => e.meal === m);
-    return `<div class="meal"><header><span class="dot" style="background:${COL[m]}"></span><h2>${name}</h2>${l.length ? `<b>${r0(sum(l).k)}</b>` : ''}<button class="plus" data-a="add" data-v="${m}" aria-label="Add to ${name}">+</button></header>
-    ${l.map(e => `<button class="item" data-a="edit" data-v="${e.id}">${badge(score(e.food))}<span class="x"><span class="nm">${esc(e.food.name)}</span><span class="soft">${esc(amount(e))}</span></span><span class="k">${r0(eat(e).k)}</span></button>`).join('')}
+    return `<div class="meal"><header><span class="dot" style="background:${COL[m]}"></span><h2>${name}</h2>${l.length ? `<b>${r0(total(l))}</b>` : ''}<button class="plus" data-a="add" data-v="${m}" aria-label="Add to ${name}">+</button></header>
+    ${l.map(e => `<button class="item" data-a="edit" data-v="${e.id}">${badge(score(e.food))}<span class="x"><span class="nm">${esc(e.food.name)}</span><span class="soft">${esc(amount(e))}</span></span><span class="k">${r0(U(e))}</span></button>`).join('')}
     ${prev ? `<button class="soft" style="padding:0;text-decoration:underline" data-a="repeat" data-v="${m}">Repeat the day before</button>` : ''}</div>`;
   }).join('')}</section>
   <section><div class="card"><div class="row"><h2 class="x">Activity</h2><button class="alt" style="background:var(--bg)" data-a="health">Enter by hand</button></div>
@@ -97,7 +123,7 @@ const syncBtn = t => PREVIEW ? `<button class="go wide" style="margin-top:14px" 
   : `<a class="go wide" style="margin-top:14px;min-height:48px;border-radius:12px;display:grid;place-items:center;text-decoration:none" href="shortcuts://run-shortcut?name=Plateful" data-a="sync">${t}</a>`;
 const syncSheet = () => ({ title: 'Update from Fitbit', body: `<p>The Plateful Shortcut is collecting today's numbers. When it's done, come back here and tap Finish.</p><button class="go wide" style="margin:14px 0" data-a="paste">Finish update</button><p class="soft">iPhone may ask to allow pasting. Tap Allow.</p>${syncBtn('Run it again').replace('class="go', 'class="alt')}<p class="soft" style="margin-top:16px">Nothing happened? The Shortcut may not be set up on this phone yet.</p>${howTo()}` });
 const amount = e => `${r1(e.qty)} × ${e.sv.l}`;
-const foodRow = (f, a, extra = '') => `<div class="row"><button class="item x" data-a="${a}" data-v="${f.id}">${badge(score(f))}<span class="x"><span class="nm">${esc(f.name)}</span><span class="soft">${f.brand ? esc(f.brand) + ', ' : ''}${esc(f.sv[0].l)}</span></span><span class="k">${r0(scale(f.n, f.sv[0].g).k)}</span></button>${extra}</div>`;
+const foodRow = (f, a, extra = '') => `<div class="row"><button class="item x" data-a="${a}" data-v="${f.id}">${badge(score(f))}<span class="x"><span class="nm">${esc(f.name)}</span><span class="soft">${f.brand ? esc(f.brand) + ', ' : ''}${esc(f.sv[0].l)}</span></span><span class="k">${r0(pts() ? toPts(f, scale(f.n, f.sv[0].g).k) : scale(f.n, f.sv[0].g).k)}</span></button>${extra}</div>`;
 function vFoods() {
   const rec = S.foods.filter(f => f.items), fav = S.foods.filter(f => f.fav && !f.items), own = S.foods.filter(f => !f.fav && !f.items);
   const block = (h, l, none) => `<section><h2>${h}</h2>${l.map(f => foodRow(f, f.items ? 'editRecipe' : f.own ? 'editFood' : 'open')).join('') || `<p class="soft" style="margin-top:6px">${none}</p>`}</section>`;
@@ -124,13 +150,19 @@ function vSet() {
   const s = S.set;
   return `<div class="hero"><h1 style="font-size:36px;margin:12px 0 4px">Settings</h1></div>
   <section class="stackv"><label>Daily calorie target<input id="s-target" type="number" inputmode="numeric" min="1" value="${s.target ?? ''}"></label><p class="soft" id="lowNote" ${s.target && s.target < 1200 ? '' : 'hidden'}>Targets under 1,200 are best set with a doctor or dietitian.</p>
+  <label>Main number<select id="s-mode"><option value="pts" ${pts() ? 'selected' : ''}>Points</option><option value="kcal" ${pts() ? '' : 'selected'}>Calories</option></select></label>
+  <label>Weekly extra, in calories<input id="s-week" type="number" inputmode="numeric" min="0" step="50" value="${s.week || ''}" placeholder="None"></label><p class="soft">A cushion to spend on any day, Sunday to Saturday. 50 calories is 1 point, so 1,750 is 35 points.</p>
+  <div class="three">${[['p', 'Protein, g'], ['c', 'Carbs, g'], ['f', 'Fat, g']].map(([i, l]) => `<label>${l}<input id="s-g${i}" data-goal="${i}" type="number" inputmode="numeric" min="0" value="${s.goal[i] || ''}" placeholder="${r0(goal(i))}"></label>`).join('')}</div><p class="soft">Leave these empty to split the calorie target 20% protein, 50% carbs and 30% fat.</p>
+  <label>Streak on the Today screen<select id="s-streak"><option value="1" ${s.streak ? 'selected' : ''}>Show</option><option value="0" ${s.streak ? '' : 'selected'}>Hide</option></select></label>
+  <label>Days to carry over from another app<input id="s-carry" type="number" inputmode="numeric" min="0" value="${s.carry?.n || ''}" placeholder="None"></label>
   <label>Active calories added back to the budget<select id="s-back">${[[0, 'None'], [50, 'Half'], [100, 'All']].map(o => `<option value="${o[0]}" ${s.back === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label>
   <label>Weight unit<select id="s-unit">${['lb', 'kg'].map(o => `<option ${s.unit === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
   <label>USDA food search key<input id="s-key" value="${esc(s.key)}" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Using the shared demo key"></label><p class="soft">The demo key allows only a few searches an hour. A personal key is free at <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener" style="color:inherit">fdc.nal.usda.gov</a>.</p></section>
   <section><h2>Fitbit and Apple Health</h2><p class="soft" style="margin-top:6px">A web app can't open Apple Health itself, so an iPhone Shortcut carries the numbers across.</p>${howTo()}</section>
   <section><h2>Backup</h2><p class="soft" style="margin:6px 0 12px">The log lives only on this phone. Save a copy now and then, and before changing phones.</p><div class="two"><button class="go" data-a="backup">Save a copy</button><button class="alt" data-a="restore">Restore a copy</button></div><input id="s-file" type="file" accept=".json,application/json" hidden></section>
+  <section><h2>How points work</h2><p class="soft" style="margin-top:6px">Points are Plateful's own measure, so they won't match Healthi's BITES. 50 calories is about 1 point. Foods with a high score cost up to 30% less, and low-scoring foods cost up to 24% more. Food uses the daily points first, then activity, then the weekly extra.</p></section>
   <section><h2>How the score works</h2><p class="soft" style="margin-top:6px">Every food starts at 5. Protein and fiber move it up. Sugar, saturated fat and sodium move it down, all compared per 100 calories. Sugar in whole foods such as fruit isn't counted against them. It's a rough guide for comparing foods, not medical advice. A dash means the label was missing a number.</p></section>
-  <section class="soft">Starbucks numbers are for standard U.S. recipes, collected by starbucksnutrition.org in November 2026. A different milk or syrup changes them. Other food data: Open Food Facts contributors (Open Database License) and USDA FoodData Central. Entries can be wrong, so check the package when it matters.</section>`;
+  <section class="soft">Starbucks numbers are for standard U.S. recipes, collected by starbucksnutrition.org in November 2026, and other restaurants come from calorieorder.com in October 2026. Custom orders change the numbers. Other food data: Open Food Facts contributors (Open Database License) and USDA FoodData Central. Entries can be wrong, so check the package when it matters.</section>`;
 }
 const howTo = () => `<details><summary>Set up the Shortcut (about 10 minutes)</summary><ol class="soft"><li>In Google Health, under Partner Apps, connect Apple Health and allow steps, active calories and weight.</li><li>In the Shortcuts app, tap + and name it exactly <b>Plateful</b>. The update button finds it by that name.</li><li>Add <b>Find Health Samples</b>: Type is Steps, Start Date is today. If a Source filter is offered, pick Google Health so the iPhone's own steps aren't counted twice.</li><li>Add <b>Calculate Statistics</b>: Sum.</li><li>Repeat both for Active Energy (or Active Calories).</li><li>For weight, add Find Health Samples: Type is Weight, sort by Start Date, latest first, limit 1.</li><li>Add a <b>Text</b> box with three lines: steps: (first sum), burned: (second sum), weight: (weight).</li><li>Add <b>Copy to Clipboard</b>.</li></ol><p class="soft">After that: tap Update from Fitbit on the Today screen, return to Plateful, and tap Finish update.</p></details>`;
 
@@ -174,7 +206,7 @@ function results() {
   const hit = f => { const t = plain(`${f.name} ${f.brand || ''} ${f.kw || ''}`); return words.every(w => t.includes(w.length > 3 ? w.replace(/es$|([^s])s$/, '$1') : w)); };
   if (!words.length) { el.innerHTML = block('Favorites', S.foods.filter(f => f.fav)) + block('Recent', recents().map(e => e.food).filter(f => !S.foods.some(x => x.id === f.id && x.fav))) + block('Recipes', S.foods.filter(f => f.items && !f.fav)) || '<p class="soft" style="margin-top:14px">Search for a food, or scan its barcode. Foods you use will show up here.</p>'; return; }
   const mine = [...new Map([...recents().map(e => e.food), ...S.foods].map(f => [f.id, f])).values()].filter(hit), ids = new Set(mine.map(f => f.id)), menu = MENU.filter(f => hit(f) && !ids.has(f.id));
-  el.innerHTML = block('Yours', mine) + block('Common foods', BASIC.filter(f => hit(f) && !ids.has(f.id))) + block('Restaurants', menu.slice(0, 40)) + (menu.length > 40 ? '<p class="soft">Add a word, such as latte or egg, to narrow this down.</p>' : '')
+  el.innerHTML = block('Yours', mine) + block('Common foods', BASIC.filter(f => hit(f) && !ids.has(f.id))) + block('Restaurants', menu.slice(0, 40)) + (menu.length > 40 ? '<p class="soft">Add a word, such as a restaurant name, to narrow this down.</p>' : '')
     + (remote.q === q ? block('USDA database', remote.list.filter(f => !ids.has(f.id))) + `<p class="soft" style="margin-top:12px">${esc(remote.msg)}</p>` : `<button class="alt wide" style="margin-top:14px" data-a="online">Search the USDA database for "${esc(q)}"</button>`);
 }
 const NET = "Couldn't reach the food database. Check the connection and try again.";
@@ -320,7 +352,7 @@ function portionSheet() {
 }
 function portionSum() {
   const el = $('#psum'); if (!el) return; const n = scale(P.food.n, (P.qty || 0) * P.sv[P.i].g), g = v => v == null ? '–' : r1(v) + ' g';
-  el.innerHTML = `<div class="row"><div class="x"><b class="big">${r0(n.k)}</b> calories</div>${badge(score(P.food))}</div><p class="soft" style="margin-top:6px">Protein ${g(n.p)}, carbs ${g(n.c)}, fat ${g(n.f)}, fiber ${g(n.fib)}</p>`;
+  el.innerHTML = `<div class="row"><div class="x">${pts() ? `<b class="big">${r0(toPts(P.food, n.k))}</b> ${unit(toPts(P.food, n.k))}, ${r0(n.k)} calories` : `<b class="big">${r0(n.k)}</b> calories`}</div>${badge(score(P.food))}</div><p class="soft" style="margin-top:6px">Protein ${g(n.p)}, carbs ${g(n.c)}, fat ${g(n.f)}, fiber ${g(n.fib)}</p>`;
 }
 function put(food, sv, qty, m) {
   const e = { id: uid(), meal: m, food: strip(food), sv, qty };
@@ -392,7 +424,7 @@ const _draw = draw; draw = function () { document.body.append($('#toast')); _dra
 
 /* ---------- actions ---------- */
 const A = {
-  tab(v) { view = v; render(); scrollTo(0, 0); }, day(v) { cur = shift(cur, +v); render(); }, back,
+  tab(v) { view = v; render(); scrollTo(0, 0); }, day(v) { cur = shift(cur, +v); render(); }, goto(v) { cur = v; render(); }, scanNow() { A.add(); push(scanSheet); }, back,
   add(v) { if (view !== 'today') cur = today(); meal = v || mealNow(); q = ''; pick = null; stack = []; push(addSheet); },
   open(v) { const f = byId(v); if (f) { if (!stack.length) { cur = today(); meal = mealNow(); } portion(f); } },
   fast(v) { const f = byId(v), l = recents().find(e => e.food.id === v), sv = l && f.sv.find(s => s.l === l.sv.l), s = sv || f.sv[0], n = sv ? l.qty : 1; if (pick) { const cb = pick; pick = null; cb({ food: strip(f), sv: s, qty: n }); stack.pop(); return draw(); } put(f, s, n, meal); results(); },
@@ -452,6 +484,8 @@ document.addEventListener('change', async e => {
   if (t.id === 'a-meal') meal = v; if (t.id === 'p-meal') P.meal = v;
   if (t.id === 'p-sv') { const was = P.sv[P.i].g; P.i = +v; const now = P.sv[P.i].g; if (now === 1) P.qty = Math.round(P.qty * was); else if (was === 1) P.qty = 1; $('#p-qty').value = P.qty; portionSum(); }
   if (t.id === 's-target') { S.set.target = num(v) || null; $('#lowNote').hidden = !(S.set.target && S.set.target < 1200); save(); }
+  if (t.id === 's-mode') { S.set.mode = v; save(); } if (t.id === 's-week') { S.set.week = num(v) || 0; save(); } if (t.id === 's-streak') { S.set.streak = +v; save(); }
+  if (t.id === 's-carry') { S.set.carry = num(v) ? { n: Math.round(num(v)), from: today() } : null; save(); } if (t.dataset.goal) { S.set.goal[t.dataset.goal] = num(v) || 0; save(); }
   if (t.id === 's-back') { S.set.back = +v; save(); } if (t.id === 's-key') { S.set.key = v.trim(); save(); }
   if (t.id === 's-unit' && v !== S.set.unit) { const f = v === 'kg' ? 1 / 2.20462 : 2.20462; for (const k in S.weight) S.weight[k] = r1(S.weight[k] * f); S.set.unit = v; save(); }
   const file = t.files?.[0]; if (!file) return;
@@ -464,7 +498,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) retur
 /* ---------- start ---------- */
 if (PREVIEW && !hadData) {
   const e = (n, m, qty = 1) => { const f = BASIC.find(x => x.name === n); return { id: uid(), meal: m, food: strip(f), sv: f.sv[0], qty }; };
-  S.sample = 1; S.set.target = 1800; S.health[cur] = { steps: 6412, burned: 240 };
+  S.sample = 1; S.set.target = 1800; S.set.week = 1000; S.health[cur] = { steps: 6412, burned: 240 };
   S.log[cur] = [e('Oatmeal, cooked in water', 'b'), e('Blueberries', 'b', .5), e('Milk, 2%', 'b', .5), e('Chicken breast, cooked', 'l', 1.5), e('Quinoa, cooked', 'l'), e('Broccoli, cooked', 'l'), e('Olive oil', 'l'), e('Almonds', 's')];
   for (let i = 1; i < 14; i++) { const k = shift(cur, -i); S.log[k] = [e('Egg, large', 'b', 2), e('Bread, whole wheat', 'b', 2), e('Banana', 'b'), e('Turkey, sliced deli', 'l', 2), e('Pasta, cooked', 'd', 2 + i % 3), e('Salmon, cooked', 'd', 2), e('Dark chocolate, 70-85%', 's', i % 2 + .5)]; S.health[k] = { steps: 5200 + i * 733 % 4100, burned: 200 }; S.weight[k] = r1(164 + i * .12 + [.6, -.5, .2, -.3][i % 4]); }
 }

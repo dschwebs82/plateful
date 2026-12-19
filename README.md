@@ -12,6 +12,6 @@ A food tracker that installs on an iPhone Home Screen. Static files, no build st
 3. In Settings, add a free USDA key from https://fdc.nal.usda.gov/api-key-signup. It is stored on the phone only.
 
 ## Files
-`app.js` app logic, `foods.js` offline food list with approximate values, `menus.js` Starbucks items with their sources, `zxing.js` and `zxing_reader.wasm` barcode reader (zxing-wasm 3.0.0), `sw.js` offline support. The label reader (tesseract.js 7.0.0) loads from jsDelivr on first use.
+`app.js` app logic, `foods.js` offline food list with approximate values, `menus.js` restaurant items with their sources, `zxing.js` and `zxing_reader.wasm` barcode reader (zxing-wasm 3.0.0), `sw.js` offline support. The label reader (tesseract.js 7.0.0) loads from jsDelivr on first use.
 
 Food data: Open Food Facts contributors (Open Database License) and USDA FoodData Central.
