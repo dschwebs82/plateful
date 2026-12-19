@@ -71,3 +71,38 @@ const BASIC = [
 ['Hummus',166,7.9,14.3,9.6,6,.3,1.4,379,'2 tbsp',30,0],
 ['Salsa',29,1.5,6.7,.2,1.9,4,0,711,'2 tbsp',32,0]
 ].map((a,i)=>({id:'b'+i,name:a[0],brand:'Typical values',n:{k:a[1],p:a[2],c:a[3],f:a[4],fib:a[5],sug:a[6],sat:a[7],na:a[8]},sv:[{l:a[9],g:a[10]}],whole:!!a[11]}));
+
+// Grocery items with values from package labels as listed by stores and nutrition sites (Dec 2026). Labels change, so the package wins.
+// name, brand, grams the numbers are for, [kcal, protein, carbs, fat, fiber, sugar, added sugar, saturated fat, sodium mg], servings [label, grams], search words, 1 = whole food. null = not listed
+const GROCERY = [
+['Cream Cheese, 1/3 Less Fat','Philadelphia',31,[60,3,2,5,0,2,0,3.5,120],[['1 tbsp',15.5],['2 tbsp',31]],'reduced'],
+['Tikka Masala Curry Sauce',"Trader Joe's",125,[180,6,11,14,null,null,null,2,400],[['1/2 package',125],['1 package',250]],'indian'],
+['Rotini, dry','Barilla',56,[200,7,42,1,3,1,0,0,0],[['2 oz dry',56],['1 oz dry',28]],'pasta noodles'],
+['Organic Oat Non-Dairy Beverage','Kirkland Signature (Costco)',240,[120,3,16,5,null,7,7,.5,95],[['1 cup',240],['1/4 cup',60]],'oat milk oatmilk'],
+["Honey Ohs! Cereal",'Post',40,[160,2,34,3,1,18,18,0,240],[['1 cup',40],['1/3 cup',13.3]],'honey graham ohs oh s'],
+['Butter with Canola Oil',"Land O Lakes",14,[90,0,0,10,0,0,0,3.5,95],[['1 tbsp',14],['1 tsp',4.67]],'spreadable'],
+['Sourdough Crispbread, Swedish Style','Wasa',12,[35,1,9,0,2,0,0,0,50],[['1 slice',12]],'cracker'],
+['Sourdough Bread','The Rustik Oven',65,[170,7,32,1.5,1,0,0,0,320],[['1 slice',65]],'rustic'],
+['Swiss Cheese, sliced','Great Value (Walmart)',21,[80,6,0,7,0,0,0,4,null],[['1 slice',21]],''],
+['Ghosts & Bats Crispy Potato Snacks',"Trader Joe's",28,[130,1,19,6,1,0,0,.5,240],[['1 oz (28 g)',28]],'chips halloween'],
+['Sea Salt Popped Potato Chips','Popchips',23,[100,1,16,3.5,1,0,0,0,150],[['1 small bag (0.8 oz)',23]],'snack'],
+['Crunchy Tofu Roll','Hissho Sushi',242,[360,8,52,13,null,null,null,3,910],[['1 package',242],['1/4 package',60.5]],'sushi'],
+['Double Chocolate Brownie',"Nature's Bakery",45,[170,3,30,5,4,13,11,1,100],[['1 twin pack',45],['1 bar',22.5]],''],
+['Tortilla Strips, Tri-Color','Fresh Gourmet',7,[35,0,4,2,0,0,0,0,15],[['2 tbsp',7],['1 tbsp',3.5]],'salad topping'],
+['Imitation Crabmeat, Salad Style','Cape Cod Bay',85,[90,6,15,0,0,null,null,0,710],[['1/2 cup',85],['1 tbsp',10.6]],'crab seafood'],
+["Reese's Peanut Butter Cups","Hershey's",45,[232,4.6,24.9,13.7,1.6,21.2,null,4.8,161],[['2 cups (1.5 oz pack)',42],['1 cup',21],['1 miniature',7]],'candy reeses chocolate'],
+['York Peppermint Patties, snack size',"Hershey's",31,[120,.7,25,2.2,.6,22,null,1.5,10],[['2 pieces',31],['1 piece',15.5]],'candy mint chocolate'],
+['Breakfast Burrito with Egg, Cheese & Sausage','USDA, fast food',109,[302,12.1,25,17,1.3,2.8,null,7,811],[['1 burrito (109 g)',109]],'restaurant'],
+['Iced Oat Milk Latte, 12 oz','The Human Bean',100,[120,3,16,6,0,null,null,1,110],[['1 drink',100]],'coffee'],
+['Iced Oat Milk Latte, 16 oz (estimate)','The Human Bean',100,[185,4.5,24,8.5,0,null,null,1,165],[['1 drink',100]],'coffee'],
+['Iced Oat Milk Latte, 24 oz','The Human Bean',100,[250,6,32,11,0,4,null,1,220],[['1 drink',100]],'coffee'],
+['Cauliflower, raw','Typical values',100,[25,1.9,5,.3,2,1.9,0,.1,30],[['1 cup',107],['1/4 cup',26.8]],'',1],
+['Green onions (scallions), raw','Typical values',100,[32,1.8,7.3,.2,2.6,2.3,0,0,16],[['1/4 cup',25],['1/8 cup',12.5]],'spring onion',1],
+['Bell pepper, red, raw','Typical values',100,[26,1,6,.3,2.1,4.2,0,0,4],[['1 medium',119],['1/8 pepper',14.9]],'peppers',1],
+['Radishes, raw','Typical values',100,[16,.7,3.4,.1,1.6,1.9,0,0,39],[['2 tbsp',14.5],['1/2 cup',58]],'',1]
+];
+BASIC.push(...GROCERY.map(([name, brand, g, v, sv, kw, whole]) => ({ id: 'g-' + (brand + name).toLowerCase().replace(/[^a-z0-9]+/g, ''), name, brand, kw, whole: !!whole,
+  n: Object.fromEntries(['k', 'p', 'c', 'f', 'fib', 'sug', 'add', 'sat', 'na'].map((k, i) => [k, v[i] == null ? null : v[i] / g * 100])), sv: sv.map(([l, g]) => ({ l, g })) })));
+// small extra measures
+BASIC.find(f => f.name === 'Spinach, raw').sv.push({ l: '1 tsp', g: .6 });
+BASIC.find(f => f.name === 'Salsa').sv.push({ l: '1 tbsp', g: 15 }, { l: '1 tsp', g: 5 });

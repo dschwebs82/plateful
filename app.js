@@ -146,11 +146,13 @@ function periods(kind) {
   for (const k of Object.keys(S.log).sort().reverse()) {
     if (k >= now || !entries(k).length) continue;
     const id = kind === 'week' ? wkStart(k) : k.slice(0, 7), t = sum(entries(k)), p = by[id] ||= { id, days: [] };
-    p.days.push({ k, cal: t.k, pro: t.p, gap: entries(k).some(e => e.food.n.p == null && eat(e).k > 0) });
+    p.days.push({ k, net: inU(S.set.target || 0) - total(entries(k)), cal: t.k, pro: t.p, gap: entries(k).some(e => e.food.n.p == null && eat(e).k > 0) });
   }
   return Object.values(by).map(p => ({ ...p, cal: p.days.reduce((a, d) => a + d.cal, 0) / p.days.length, pro: p.days.reduce((a, d) => a + d.pro, 0) / p.days.length, name: kind === 'week' ? `${sd(p.id)} to ${sd(shift(p.id, 6))}` : day(p.id + '-01').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) }));
 }
 const range = (d, i) => { const v = d.map(x => x[i]); return [Math.min(...v), Math.max(...v)]; };
+// daily budget minus what was eaten, added up: minus means over, plus means under. Activity and weekly extra aren't counted.
+const net = p => { const n = p.days.reduce((a, d) => a + d.net, 0); return (n > 0 ? '+' : '') + r0(n); };
 const nDays = n => `${n} ${n === 1 ? 'day' : 'days'}`;
 /* Old notes, such as "Week 20: 1373-2001 (43.4-73.7); -30; Avg. 1666/58.11" and "October Monthly Average: 1460; 52.45" */
 function parseNotes(text) {
@@ -192,8 +194,8 @@ function notesShow() {
 function averages() {
   const P = periods(span).slice(0, span === 'week' ? 13 : 24), gap = P.some(p => p.days.some(d => d.gap));
   return `<section><h2>Averages</h2><div class="seg plain" role="group" aria-label="Show averages by">${[['week', 'By week'], ['month', 'By month']].map(([v, n]) => `<button data-a="span" data-v="${v}" aria-pressed="${span === v}">${n}</button>`).join('')}</div>
-  ${P.length ? `<div class="avg soft"><span>Per logged day</span><span>Calories</span><span>Protein</span></div>${P.map(p => `<details class="av"><summary class="avg"><span>${p.name}<br><span class="soft">${nDays(p.days.length)} logged${p.days.length > 1 ? `<br>${range(p.days, 'cal').map(r0).join(' to ')} cal<br>${range(p.days, 'pro').map(r0).join(' to ')} g protein` : ''}</span></span><b>${r0(p.cal)}</b><b>${r0(p.pro)} g</b></summary>${p.days.map(d => `<div class="avg soft"><span>${day(d.k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span><span>${r0(d.cal)}</span><span>${r0(d.pro)} g</span></div>`).join('')}</details>`).join('')}
-  <p class="soft" style="margin:10px 0">Tap a row to see each day. Days with nothing logged don't count, and today joins in tomorrow.${gap ? ' Some foods, such as Quick calories, have no protein number, so real protein may be higher.' : ''}</p><button class="alt wide" data-a="copyAvg">Copy for Notes</button>` : '<p class="soft" style="margin-top:8px">Averages start the day after your first logged day.</p>'}
+  ${P.length ? `<div class="avg soft"><span>Per logged day</span><span>Calories</span><span>Protein</span></div>${P.map(p => `<details class="av"><summary class="avg"><span>${p.name}<br><span class="soft">${nDays(p.days.length)} logged${p.days.length > 1 ? `<br>${range(p.days, 'cal').map(r0).join(' to ')} cal<br>${range(p.days, 'pro').map(r0).join(' to ')} g protein` : ''}${span === 'week' && S.set.target ? `<br>${pts() ? 'Points' : 'Calories'}: ${net(p)}` : ''}</span></span><b>${r0(p.cal)}</b><b>${r0(p.pro)} g</b></summary>${p.days.map(d => `<div class="avg soft"><span>${day(d.k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span><span>${r0(d.cal)}</span><span>${r0(d.pro)} g</span></div>`).join('')}</details>`).join('')}
+  <p class="soft" style="margin:10px 0">Tap a row to see each day. Days with nothing logged don't count, and today joins in tomorrow.${span === 'week' ? ' The plus or minus is how far under or over the daily budget the week came out, before activity.' : ''}${gap ? ' Some foods, such as Quick calories, have no protein number, so real protein may be higher.' : ''}</p><button class="alt wide" data-a="copyAvg">Copy for Notes</button>` : '<p class="soft" style="margin-top:8px">Averages start the day after your first logged day.</p>'}
   ${history()}<button class="alt wide" style="margin-top:10px" data-a="notes">${S.hist ? 'Replace imported notes' : 'Bring in old notes'}</button></section>`;
 }
 function vTrends() {
@@ -536,7 +538,7 @@ const A = {
   more() { $('#toast').hidden = true; more?.(); }, notes() { pasted = ''; stack = []; push(notesSheet); },
   saveNotes() { const { weeks, months } = parseNotes(pasted), old = S.hist; S.hist = { weeks, months }; save(); done(); toast('Notes saved on this phone', 'Undo', () => { S.hist = old; save(); render(); }); },
   span(v) { span = v; const y = scrollY; render(); scrollTo(0, y); },
-  async copyAvg() { const t = `Plateful averages ${span === 'week' ? 'by week' : 'by month'}\n` + periods(span).map(p => `${p.name}: ${range(p.days, 'cal').map(Math.round).join('-')}; ${range(p.days, 'pro').map(r1).join('-')}; Avg. ${Math.round(p.cal)}/${r1(p.pro)}`).join('\n'); try { await navigator.clipboard.writeText(t); toast('Copied'); } catch (e) { toast('Copying was blocked.'); } },
+  async copyAvg() { const t = `Plateful averages ${span === 'week' ? 'by week' : 'by month'}\n` + periods(span).map(p => `${p.name}: ${range(p.days, 'cal').map(Math.round).join('-')}; ${range(p.days, 'pro').map(r1).join('-')}${span === 'week' ? '; ' + net(p) : ''}; Avg. ${Math.round(p.cal)}/${r1(p.pro)}`).join('\n'); try { await navigator.clipboard.writeText(t); toast('Copied'); } catch (e) { toast('Copying was blocked.'); } },
   hush() { S.hush = today(); save(); render(); },
   unlog() { const e = P.edit, k = cur; S.log[k] = entries(k).filter(x => x !== e); save(); done(); toast('Removed ' + e.food.name, 'Undo', () => { (S.log[k] ||= []).push(e); save(); render(); }); },
   undo() { undo?.(); $('#toast').hidden = true; },
