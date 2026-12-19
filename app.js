@@ -138,6 +138,24 @@ function vFoods() {
   ${block('Recipes', rec, 'Add ingredients once, then log a serving in one tap.')}${block('Favorites', fav, 'Open any food and tap the star to keep it here.')}${own.length ? block('Saved foods', own, '') : ''}
   ${S.miss.length ? `<section><h2>Missing list</h2><p class="soft" style="margin:6px 0">Foods to ask for in the next update.</p>${S.miss.map((m, i) => `<div class="row"><span class="x" style="overflow-wrap:anywhere">${esc(m)}</span><button class="alt" data-a="unmiss" data-v="${i}" aria-label="Remove ${esc(m)}">Remove</button></div>`).join('<div style="height:8px"></div>')}<button class="go wide" style="margin-top:14px" data-a="copyMiss">Copy the list</button></section>` : ''}`;
 }
+/* Averages per logged day. Today is left out until it's over, and planned days never count. */
+let span = 'week';
+function periods(kind) {
+  const now = today(), by = {};
+  for (const k of Object.keys(S.log).sort().reverse()) {
+    if (k >= now || !entries(k).length) continue;
+    const id = kind === 'week' ? shift(k, -day(k).getDay()) : k.slice(0, 7), t = sum(entries(k)), p = by[id] ||= { id, days: [] };
+    p.days.push({ k, cal: t.k, pro: t.p, gap: entries(k).some(e => e.food.n.p == null && eat(e).k > 0) });
+  }
+  return Object.values(by).map(p => ({ ...p, cal: p.days.reduce((a, d) => a + d.cal, 0) / p.days.length, pro: p.days.reduce((a, d) => a + d.pro, 0) / p.days.length, name: kind === 'week' ? `${sd(p.id)} to ${sd(shift(p.id, 6))}` : day(p.id + '-01').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) }));
+}
+const nDays = n => `${n} ${n === 1 ? 'day' : 'days'}`;
+function averages() {
+  const P = periods(span).slice(0, span === 'week' ? 13 : 24), gap = P.some(p => p.days.some(d => d.gap));
+  return `<section><h2>Averages</h2><div class="seg plain" role="group" aria-label="Show averages by">${[['week', 'By week'], ['month', 'By month']].map(([v, n]) => `<button data-a="span" data-v="${v}" aria-pressed="${span === v}">${n}</button>`).join('')}</div>
+  ${P.length ? `<div class="avg soft"><span>Per logged day</span><span>Calories</span><span>Protein</span></div>${P.map(p => `<details class="av"><summary class="avg"><span>${p.name}<br><span class="soft">${nDays(p.days.length)} logged</span></span><b>${r0(p.cal)}</b><b>${r0(p.pro)} g</b></summary>${p.days.map(d => `<div class="avg soft"><span>${day(d.k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span><span>${r0(d.cal)}</span><span>${r0(d.pro)} g</span></div>`).join('')}</details>`).join('')}
+  <p class="soft" style="margin:10px 0">Tap a row to see each day. Days with nothing logged don't count, and today joins in tomorrow.${gap ? ' Some foods, such as Quick calories, have no protein number, so real protein may be higher.' : ''}</p><button class="alt wide" data-a="copyAvg">Copy for Notes</button>` : '<p class="soft" style="margin-top:8px">Averages start the day after your first logged day.</p>'}</section>`;
+}
 function vTrends() {
   const W = Object.entries(S.weight).sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-90), u = S.set.unit;
   let chart = '<p class="soft" style="margin-top:8px">Add two weigh-ins to see a trend line.</p>';
@@ -147,11 +165,12 @@ function vTrends() {
     const X = k => 8 + (day(k) - t0) / (t1 - t0) * 324, Y = v => 10 + (hi - v) / (hi - lo) * 130;
     chart = `<svg viewBox="0 0 340 172" style="width:100%;margin-top:10px" role="img" aria-label="Weight trend, now ${r1(tr.at(-1))} ${u}">${W.map(([k, w]) => `<circle cx="${X(k)}" cy="${Y(w)}" r="3.5" fill="var(--d)"/>`).join('')}<polyline points="${W.map(([k], i) => X(k) + ',' + Y(tr[i])).join(' ')}" fill="none" stroke="var(--act)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><g font-size="13" fill="var(--soft)"><text x="8" y="166">${sd(W[0][0])}</text><text x="332" y="166" text-anchor="end">${sd(W.at(-1)[0])}</text></g></svg><p class="soft">Dots are weigh-ins. The line smooths daily ups and downs, now ${r1(tr.at(-1))} ${u}.</p>`;
   }
-  const D = Array.from({ length: 14 }, (_, i) => shift(today(), i - 13)), K = D.map(k => sum(entries(k)).k), T = S.set.target || 0, mx = Math.max(T, ...K, 1) * 1.1, on = K.filter(Boolean);
+  const D = Array.from({ length: 14 }, (_, i) => shift(today(), i - 13)), K = D.map(k => sum(entries(k)).k), T = S.set.target || 0, mx = Math.max(T, ...K, 1) * 1.1;
   const st = D.map(k => S.health[k]?.steps).filter(x => x != null);
-  return `<div class="hero"><h1 style="font-size:36px;margin:12px 0 4px">Progress</h1><div class="two" style="margin-top:12px"><div><b class="big">${on.length ? r0(on.reduce((a, b) => a + b) / on.length) : '–'}</b><div style="color:#f3d3e0">average calories on logged days</div></div><div><b class="big">${st.length ? r0(st.reduce((a, b) => a + b) / st.length) : '–'}</b><div style="color:#f3d3e0">average steps</div></div></div></div>
+  return `<div class="hero"><h1 style="font-size:36px;margin:12px 0 4px">Progress</h1><div class="two" style="margin-top:12px;row-gap:16px">${[['week', shift(today(), -day(today()).getDay()), 'this week'], ['month', today().slice(0, 7), 'this month']].map(([k, id, n]) => { const p = periods(k).find(x => x.id === id); return `<div><b class="big">${p ? r0(p.cal) : '–'}</b><div style="color:#f3d3e0">average calories ${n}</div></div><div><b class="big">${p ? r0(p.pro) + ' g' : '–'}</b><div style="color:#f3d3e0">average protein ${n}</div></div>`; }).join('')}</div></div>
+  ${averages()}
   <section><h2>Weight</h2><form id="wform" class="row" style="margin-top:10px"><input id="f-w" class="x" type="number" inputmode="decimal" step="any" min="1" placeholder="Today's weight (${u})" aria-label="Today's weight in ${u}" required><button class="go">Save</button></form>${chart}</section>
-  <section><h2>Calories, last 14 days</h2><div class="bars">${K.map((k, i) => `<div style="height:${k / mx * 100}%" title="${sd(D[i])}: ${r0(k)}"></div>`).join('')}${T ? `<hr style="bottom:${T / mx * 100}%">` : ''}</div><div class="row soft" style="justify-content:space-between"><span>${sd(D[0])}</span><span>${T ? 'Dashed line: ' + r0(T) : ''}</span><span>Today</span></div></section>`;
+  <section><h2>Calories, last 14 days</h2><div class="bars">${K.map((k, i) => `<div style="height:${k / mx * 100}%" title="${sd(D[i])}: ${r0(k)}"></div>`).join('')}${T ? `<hr style="bottom:${T / mx * 100}%">` : ''}</div><div class="row soft" style="justify-content:space-between"><span>${sd(D[0])}</span><span>${T ? 'Dashed line: ' + r0(T) : ''}</span><span>Today</span></div>${st.length ? `<p class="soft" style="margin-top:8px">Average steps: ${r0(st.reduce((a, b) => a + b) / st.length)} a day</p>` : ''}</section>`;
 }
 const sd = k => day(k).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 function vSet() {
@@ -473,7 +492,9 @@ const A = {
     put(P.food, sv, P.qty, P.meal, [cur, ...P.days]); view = 'today'; done();
   },
   pday(v, b) { const on = P.days.includes(v); P.days = on ? P.days.filter(k => k !== v) : [...P.days, v]; b.setAttribute('aria-pressed', !on); },
-  more() { $('#toast').hidden = true; more?.(); }, hush() { S.hush = today(); save(); render(); },
+  more() { $('#toast').hidden = true; more?.(); }, span(v) { span = v; const y = scrollY; render(); scrollTo(0, y); },
+  async copyAvg() { const t = `Plateful averages ${span === 'week' ? 'by week' : 'by month'}\n` + periods(span).map(p => `${p.name}: ${r0(p.cal)} calories, ${r0(p.pro)} g protein (${nDays(p.days.length)} logged)`).join('\n'); try { await navigator.clipboard.writeText(t); toast('Copied'); } catch (e) { toast('Copying was blocked.'); } },
+  hush() { S.hush = today(); save(); render(); },
   unlog() { const e = P.edit, k = cur; S.log[k] = entries(k).filter(x => x !== e); save(); done(); toast('Removed ' + e.food.name, 'Undo', () => { (S.log[k] ||= []).push(e); save(); render(); }); },
   undo() { undo?.(); $('#toast').hidden = true; },
   repeat(m) { const l = entries(shift(cur, -1)).filter(e => e.meal === m).map(e => ({ ...JSON.parse(JSON.stringify(e)), id: uid() })); (S.log[cur] ||= []).push(...l); save(); render(); },
