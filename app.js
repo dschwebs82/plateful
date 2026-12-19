@@ -17,7 +17,7 @@ const NUT = ['k', 'p', 'c', 'f', 'fib', 'sug', 'add', 'sat', 'na'];
 
 /* ---------- storage ---------- */
 const STORE = 'plateful.v1';
-const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1 }, foods: [], log: {}, health: {}, weight: {} });
+const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1, body: {} }, foods: [], log: {}, health: {}, weight: {} });
 function merge(o) { const b = blank(); return { ...b, ...o, set: { ...b.set, ...(o.set || {}) } }; }
 let S = blank(), hadData = false;
 try { const t = localStorage.getItem(STORE); if (t) { S = merge(JSON.parse(t)); hadData = true; } } catch (e) {}
@@ -104,7 +104,7 @@ function vToday() {
   const label = cur === now ? 'Today' : cur === shift(now, -1) ? 'Yesterday' : day(cur).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   return `<div class="hero"><div class="date"><button data-a="day" data-v="-1" aria-label="Previous day">‹</button><b>${label}</b><button data-a="day" data-v="1" aria-label="Next day" ${cur >= now ? 'disabled' : ''}>›</button></div>
   <div class="week">${week(cur).map(k => { const n = entries(k).length, u = n && usage(k); return `<button data-a="goto" data-v="${k}" ${k > now ? 'disabled' : ''} ${k === cur ? 'aria-current="date"' : ''} aria-label="${day(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${n ? ', logged' : ''}"><span>${day(k).toLocaleDateString(undefined, { weekday: 'narrow' })}</span><b>${day(k).getDate()}</b><i class="${!n ? '' : u.wk ? 'some' : 'in'}"></i></button>`; }).join('')}</div>
-  ${S.set.target ? plate(L, st) : `<form id="setup" class="stackv" style="padding:30px 6px"><h1 style="font-size:38px;line-height:1.05">What's your daily calorie target?</h1><input id="f-first" type="number" inputmode="numeric" min="1" placeholder="Calories per day" aria-label="Calories per day" style="background:#fff;color:#2b1320" required><button class="go" style="background:var(--b);color:#2b1320">Start tracking</button><p style="color:#f3d3e0;font-size:14px">A doctor or dietitian can help pick a number. You can change it any time in Settings.</p></form>`}
+  ${S.set.target ? plate(L, st) : `<form id="setup" class="stackv" style="padding:30px 6px"><h1 style="font-size:38px;line-height:1.05">What's your daily calorie target?</h1><input id="f-first" type="number" inputmode="numeric" min="1" placeholder="Calories per day" aria-label="Calories per day" style="background:#fff;color:#2b1320" required><button class="go" style="background:var(--b);color:#2b1320">Start tracking</button><button type="button" style="background:#ffffff24;font-weight:700" data-a="calc">Work it out from height and weight</button><p style="color:#f3d3e0;font-size:14px">A doctor or dietitian can help pick a number. You can change it any time in Settings.</p></form>`}
   ${S.set.target ? `<div class="tiles"><div><b>${r0(st.actLeft)}</b><span>Activity left</span></div><div><b>${sc == null ? '–' : sc + '/10'}</b><span>Score</span></div><div><b>${S.set.week ? r0(st.weekLeft) : '–'}</b><span>Weekly extra</span></div></div>
   <div class="macros">${[['Protein', t.p, goal('p'), ' g'], ['Carbs', t.c, goal('c'), ' g'], ['Fat', t.f, goal('f'), ' g'], ['Calories', t.k, S.set.target, '']].map(([n, v, g, x]) => `<div><span>${n}</span><div class="bar"><i style="width:${Math.min(100, v / g * 100)}%"></i></div><b>${r0(v)}</b><span>of ${r0(g)}${x}</span></div>`).join('')}</div>` : ''}
   <div class="foot">${S.set.streak && run ? `<span>${r0(run)} ${run === 1 ? 'day' : 'days'} logged in a row</span>` : '<span></span>'}<button data-a="scanNow">Scan barcode</button></div></div>
@@ -149,7 +149,7 @@ const sd = k => day(k).toLocaleDateString(undefined, { month: 'short', day: 'num
 function vSet() {
   const s = S.set;
   return `<div class="hero"><h1 style="font-size:36px;margin:12px 0 4px">Settings</h1></div>
-  <section class="stackv"><label>Daily calorie target<input id="s-target" type="number" inputmode="numeric" min="1" value="${s.target ?? ''}"></label><p class="soft" id="lowNote" ${s.target && s.target < 1200 ? '' : 'hidden'}>Targets under 1,200 are best set with a doctor or dietitian.</p>
+  <section class="stackv"><label>Daily calorie target<input id="s-target" type="number" inputmode="numeric" min="1" value="${s.target ?? ''}"></label><button class="alt" data-a="calc">Work it out from height and weight</button><p class="soft" id="lowNote" ${s.target && s.target < 1200 ? '' : 'hidden'}>Targets under 1,200 are best set with a doctor or dietitian.</p>
   <label>Main number<select id="s-mode"><option value="pts" ${pts() ? 'selected' : ''}>Points</option><option value="kcal" ${pts() ? '' : 'selected'}>Calories</option></select></label>
   <label>Weekly extra, in calories<input id="s-week" type="number" inputmode="numeric" min="0" step="50" value="${s.week || ''}" placeholder="None"></label><p class="soft">A cushion to spend on any day, Sunday to Saturday. 50 calories is 1 point, so 1,750 is 35 points.</p>
   <div class="three">${[['p', 'Protein, g'], ['c', 'Carbs, g'], ['f', 'Fat, g']].map(([i, l]) => `<label>${l}<input id="s-g${i}" data-goal="${i}" type="number" inputmode="numeric" min="0" value="${s.goal[i] || ''}" placeholder="${r0(goal(i))}"></label>`).join('')}</div><p class="soft">Leave these empty to split the calorie target 20% protein, 50% carbs and 30% fat.</p>
@@ -398,6 +398,32 @@ function saveRecipe() {
   if (old) S.foods[S.foods.indexOf(old)] = f; else S.foods.push(f); save(); return f;
 }
 
+/* daily target: Mifflin-St Jeor resting energy x activity, minus 250 or 500 a day to lose */
+let B = {};
+function calcTarget(b) {
+  const kg = S.set.unit === 'kg' ? num(b.w) : num(b.w) / 2.20462, cm = S.set.unit === 'kg' ? num(b.cm) : ((num(b.ft) || 0) * 12 + (num(b.inch) || 0)) * 2.54, age = num(b.age);
+  if (!b.sex || !(kg >= 30 && kg <= 350) || !(cm >= 120 && cm <= 230) || !(age > 0 && age < 110)) return null;
+  if (age < 18) return { msg: 'This estimate is only for adults. A doctor can help set a target for anyone under 18.' };
+  const rest = 10 * kg + 6.25 * cm - 5 * age + (b.sex === 'm' ? 5 : -161), keep = Math.round(rest * b.act / 10) * 10, floor = b.sex === 'm' ? 1500 : 1200, bmi = kg / (cm / 100) ** 2;
+  let k = keep - b.cut, msg = '';
+  if (b.cut && bmi < 18.5) { k = keep; msg = 'At this height and weight, losing weight is not recommended, so this is the amount to stay steady. Please check with a doctor.'; }
+  else if (b.cut && k < floor) { k = Math.min(keep, floor); msg = `The math came out lower, but this stops at ${r0(k)}. Going below that is best done with a doctor or dietitian.`; }
+  return { k, keep, msg };
+}
+function calcSheet() {
+  const i = (k, l, x = '') => `<label>${l}<input id="c-${k}" data-c="${k}" type="number" inputmode="decimal" step="any" min="0" value="${esc(B[k] ?? '')}" ${x}></label>`;
+  const sel = (k, l, o) => `<label>${l}<select id="c-${k}" data-c="${k}">${o.map(([v, t]) => `<option value="${v}" ${String(B[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  return { title: 'Work out a target', after: calcShow, body: `<div class="stackv">${S.set.unit === 'kg' ? `<div class="two">${i('cm', 'Height, cm')}${i('w', 'Weight, kg')}</div>` : `<div class="three">${i('ft', 'Height, feet')}${i('inch', 'Inches')}${i('w', 'Weight, lb')}</div>`}
+  <div class="two">${i('age', 'Age')}${sel('sex', 'Sex, for the formula', [['', 'Choose'], ['f', 'Female'], ['m', 'Male']])}</div>
+  ${sel('act', 'Usual day', [[1.2, 'Mostly sitting, or a Fitbit adds activity'], [1.375, 'Light exercise 1 to 3 days a week'], [1.55, 'Moderate exercise 3 to 5 days a week'], [1.725, 'Hard exercise 6 or 7 days a week']])}
+  ${sel('cut', 'Goal', [[0, 'Stay the same'], [250, 'Lose slowly, about 1/2 lb a week'], [500, 'Lose about 1 lb a week']])}
+  <div id="cout" role="status"></div><p class="soft">An estimate from the Mifflin-St Jeor formula. Real needs can differ by a few hundred calories. Don't use it if pregnant or breastfeeding, or with a condition or medicine that affects eating or weight; ask a doctor instead.</p></div>` };
+}
+function calcShow() {
+  const el = $('#cout'), c = calcTarget(B); if (!el) return;
+  el.innerHTML = !c ? '<p class="soft">Fill in every box to see a number.</p>' : c.k == null ? `<p>${c.msg}</p>` : `<p><b class="big">${r0(c.k)}</b> calories a day</p><p class="soft" style="margin:6px 0 12px">${c.msg || (+B.cut ? `Staying the same would take about ${r0(c.keep)}.` : '')}${+B.act > 1.2 && S.set.back ? ' This already counts exercise, so using it stops Fitbit calories from being added on top.' : ''}</p><button class="go wide" data-a="useTarget">Use this target</button>`;
+}
+
 /* quick calories, health */
 const quickSheet = () => ({ title: 'Quick calories', body: `<form id="qform" class="stackv"><p class="soft">Handy for restaurants that post calories on the menu.</p><label>What was it?<input id="q-name" placeholder="Restaurant meal"></label><label>Calories<input id="q-k" type="number" inputmode="numeric" min="0" step="any" required></label><button class="go">Next</button></form>` });
 function healthSheet() {
@@ -449,6 +475,8 @@ const A = {
   saveRecipe() { const f = saveRecipe(); if (f) { done(); toast('Saved ' + f.name); } },
   logRecipe() { const f = saveRecipe(); if (f) { cur = today(); meal = mealNow(); stack = []; portion(f); } },
   delRecipe() { R.id && A.delFood.call(F = { id: R.id }); },
+  calc() { const w = Object.entries(S.weight).sort((a, b) => a[0] < b[0] ? 1 : -1)[0]; B = { act: 1.2, cut: 0, ...S.set.body, ...(w ? { w: w[1] } : {}) }; stack = []; push(calcSheet); },
+  useTarget() { const c = calcTarget(B); if (!c?.k) return; S.set.target = c.k; S.set.body = { ...B }; if (+B.act > 1.2) S.set.back = 0; save(); navigator.storage?.persist?.(); done(); toast(`Daily target set to ${r0(c.k)} calories`); },
   health() { push(healthSheet); },
   sync() { if (PREVIEW) return toast('In the installed app, this runs the iPhone Shortcut that collects your Fitbit numbers.'); cur = today(); setTimeout(() => { stack = []; push(syncSheet); }, 400); },
   async paste() { let t; try { t = await navigator.clipboard.readText(); } catch (e) { return toast('Pasting was blocked. Type the numbers instead.'); } const h = parseHealth(t); if (h.steps == null && h.burned == null && !h.weight) return toast('No steps, burned or weight on the clipboard. Run the Shortcut first.'); setHealth(h); done(); toast(`Updated: ${[h.steps != null && r0(h.steps) + ' steps', h.burned != null && r0(h.burned) + ' active calories', h.weight && 'weight'].filter(Boolean).join(', ')}`); },
@@ -476,7 +504,7 @@ document.addEventListener('submit', e => {
 document.addEventListener('input', e => {
   const t = e.target, v = t.value;
   if (t.id === 'a-q') { q = v; results(); } if (t.id === 'p-qty') { P.qty = num(v) || 0; portionSum(); }
-  if (t.dataset.f) F[t.dataset.f] = v;
+  if (t.dataset.f) F[t.dataset.f] = v; if (t.dataset.c) { B[t.dataset.c] = v; calcShow(); }
   if (t.id === 'r-name') R.name = v; if (t.id === 'r-n') { R.portions = num(v); $('#r-k').textContent = r0(sum(R.items).k / (R.portions || 1)); }
 });
 document.addEventListener('change', async e => {
@@ -487,7 +515,7 @@ document.addEventListener('change', async e => {
   if (t.id === 's-mode') { S.set.mode = v; save(); } if (t.id === 's-week') { S.set.week = num(v) || 0; save(); } if (t.id === 's-streak') { S.set.streak = +v; save(); }
   if (t.id === 's-carry') { S.set.carry = num(v) ? { n: Math.round(num(v)), from: today() } : null; save(); } if (t.dataset.goal) { S.set.goal[t.dataset.goal] = num(v) || 0; save(); }
   if (t.id === 's-back') { S.set.back = +v; save(); } if (t.id === 's-key') { S.set.key = v.trim(); save(); }
-  if (t.id === 's-unit' && v !== S.set.unit) { const f = v === 'kg' ? 1 / 2.20462 : 2.20462; for (const k in S.weight) S.weight[k] = r1(S.weight[k] * f); S.set.unit = v; save(); }
+  if (t.id === 's-unit' && v !== S.set.unit) { const f = v === 'kg' ? 1 / 2.20462 : 2.20462; for (const k in S.weight) S.weight[k] = r1(S.weight[k] * f); S.set.unit = v; S.set.body = {}; save(); }
   const file = t.files?.[0]; if (!file) return;
   if (t.id === 'labelFile') readLabel(file);
   if (t.id === 'snapFile') { try { const c = await picture(file, 1600), code = await decode(c.getContext('2d').getImageData(0, 0, c.width, c.height)); if (code) lookup(code); else toast('No barcode found in that photo. Try closer, or type the number.'); } catch (x) { toast("Couldn't read that photo."); } }
