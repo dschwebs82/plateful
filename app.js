@@ -130,7 +130,7 @@ function vSet() {
   <section><h2>Fitbit and Apple Health</h2><p class="soft" style="margin-top:6px">A web app can't open Apple Health itself, so an iPhone Shortcut carries the numbers across.</p>${howTo()}</section>
   <section><h2>Backup</h2><p class="soft" style="margin:6px 0 12px">The log lives only on this phone. Save a copy now and then, and before changing phones.</p><div class="two"><button class="go" data-a="backup">Save a copy</button><button class="alt" data-a="restore">Restore a copy</button></div><input id="s-file" type="file" accept=".json,application/json" hidden></section>
   <section><h2>How the score works</h2><p class="soft" style="margin-top:6px">Every food starts at 5. Protein and fiber move it up. Sugar, saturated fat and sodium move it down, all compared per 100 calories. Sugar in whole foods such as fruit isn't counted against them. It's a rough guide for comparing foods, not medical advice. A dash means the label was missing a number.</p></section>
-  <section class="soft">Food data: Open Food Facts contributors (Open Database License) and USDA FoodData Central. Entries can be wrong, so check the package when it matters.</section>`;
+  <section class="soft">Starbucks numbers are for standard U.S. recipes, collected by starbucksnutrition.org in November 2026. A different milk or syrup changes them. Other food data: Open Food Facts contributors (Open Database License) and USDA FoodData Central. Entries can be wrong, so check the package when it matters.</section>`;
 }
 const howTo = () => `<details><summary>Set up the Shortcut (about 10 minutes)</summary><ol class="soft"><li>In Google Health, under Partner Apps, connect Apple Health and allow steps, active calories and weight.</li><li>In the Shortcuts app, tap + and name it exactly <b>Plateful</b>. The update button finds it by that name.</li><li>Add <b>Find Health Samples</b>: Type is Steps, Start Date is today. If a Source filter is offered, pick Google Health so the iPhone's own steps aren't counted twice.</li><li>Add <b>Calculate Statistics</b>: Sum.</li><li>Repeat both for Active Energy (or Active Calories).</li><li>For weight, add Find Health Samples: Type is Weight, sort by Start Date, latest first, limit 1.</li><li>Add a <b>Text</b> box with three lines: steps: (first sum), burned: (second sum), weight: (weight).</li><li>Add <b>Copy to Clipboard</b>.</li></ol><p class="soft">After that: tap Update from Fitbit on the Today screen, return to Plateful, and tap Finish update.</p></details>`;
 
@@ -164,15 +164,17 @@ function recents() {
   }
   return out;
 }
+// Ignore accents, capitals and punctuation, so "caffe latte" finds "Caffè Latte".
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f'’®™]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function results() {
   const el = $('#res'); if (!el) return;
-  shown = {}; const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  shown = {}; const words = plain(q).split(' ').filter(Boolean);
   const reg = l => l.map(f => (shown[f.id] = f));
   const block = (h, l) => l.length ? `<h3 style="margin-top:14px">${h}</h3>` + reg(l).map(f => foodRow(f, 'open', `<button class="plus" data-a="fast" data-v="${f.id}" aria-label="Add ${esc(f.name)} now">+</button>`)).join('') : '';
-  const hit = f => words.every(w => (f.name + ' ' + (f.brand || '')).toLowerCase().includes(w));
+  const hit = f => { const t = plain(`${f.name} ${f.brand || ''} ${f.kw || ''}`); return words.every(w => t.includes(w.length > 3 ? w.replace(/es$|([^s])s$/, '$1') : w)); };
   if (!words.length) { el.innerHTML = block('Favorites', S.foods.filter(f => f.fav)) + block('Recent', recents().map(e => e.food).filter(f => !S.foods.some(x => x.id === f.id && x.fav))) + block('Recipes', S.foods.filter(f => f.items && !f.fav)) || '<p class="soft" style="margin-top:14px">Search for a food, or scan its barcode. Foods you use will show up here.</p>'; return; }
-  const mine = [...new Map([...recents().map(e => e.food), ...S.foods].map(f => [f.id, f])).values()].filter(hit), ids = new Set(mine.map(f => f.id));
-  el.innerHTML = block('Yours', mine) + block('Common foods', BASIC.filter(f => hit(f) && !ids.has(f.id)))
+  const mine = [...new Map([...recents().map(e => e.food), ...S.foods].map(f => [f.id, f])).values()].filter(hit), ids = new Set(mine.map(f => f.id)), menu = MENU.filter(f => hit(f) && !ids.has(f.id));
+  el.innerHTML = block('Yours', mine) + block('Common foods', BASIC.filter(f => hit(f) && !ids.has(f.id))) + block('Restaurants', menu.slice(0, 40)) + (menu.length > 40 ? '<p class="soft">Add a word, such as latte or egg, to narrow this down.</p>' : '')
     + (remote.q === q ? block('USDA database', remote.list.filter(f => !ids.has(f.id))) + `<p class="soft" style="margin-top:12px">${esc(remote.msg)}</p>` : `<button class="alt wide" style="margin-top:14px" data-a="online">Search the USDA database for "${esc(q)}"</button>`);
 }
 const NET = "Couldn't reach the food database. Check the connection and try again.";
@@ -180,7 +182,7 @@ async function online() {
   const mine = q.trim(); if (!mine) return;
   if (PREVIEW) { remote = { q, list: [], msg: 'The USDA database works in the installed app, not in this preview.' }; return results(); }
   remote = { q, list: [], msg: 'Searching…' }; results();
-  let r; try { const l = await usda(mine); r = { list: l, msg: l.length ? '' : 'No matches. Try fewer words, or add it as a new food.' }; } catch (e) { r = { list: [], msg: e.message }; }
+  let r; try { const l = await usda(mine); r = { list: l, msg: l.length ? '' : 'No matches here. For a restaurant meal, look up its calories on the menu and use Quick calories. Otherwise try fewer words, or add a new food.' }; } catch (e) { r = { list: [], msg: e.message }; }
   if (q.trim() !== mine) return; remote = { q, ...r }; results();
 }
 async function usda(query) {
@@ -326,7 +328,7 @@ function put(food, sv, qty, m) {
   toast(`Added ${food.name}`, 'Undo', () => { S.log[cur] = entries(cur).filter(x => x !== e); for (const k in S.log) S.log[k] = S.log[k].filter(x => x.id !== e.id); save(); render(); });
 }
 const strip = f => { const { items, fav, portions, ...o } = f; return JSON.parse(JSON.stringify(o)); };
-const byId = id => S.foods.find(f => f.id === id) || shown[id] || BASIC.find(f => f.id === id);
+const byId = id => S.foods.find(f => f.id === id) || shown[id] || BASIC.find(f => f.id === id) || MENU.find(f => f.id === id);
 
 /* create or edit a food */
 let F = null;
