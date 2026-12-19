@@ -106,3 +106,5 @@ BASIC.push(...GROCERY.map(([name, brand, g, v, sv, kw, whole]) => ({ id: 'g-' + 
 // small extra measures
 BASIC.find(f => f.name === 'Spinach, raw').sv.push({ l: '1 tsp', g: .6 });
 BASIC.find(f => f.name === 'Salsa').sv.push({ l: '1 tbsp', g: 15 }, { l: '1 tsp', g: 5 });
+const addSv = (name, ...sv) => BASIC.find(f => f.name === name).sv.push(...sv.map(([l, g]) => ({ l, g })));
+addSv('Cucumber', ['1/4 cup', 26], ['1/3 cup', 35]); addSv('Lettuce, romaine', ['1 cup shredded', 47]); addSv('Carrots, raw', ['1/2 cup grated', 55]); addSv('Tomato', ['1/2 cup chopped', 90]); addSv('Apple', ['1 small', 149]); addSv('Honey', ['1 tsp', 7]); addSv('Avocado', ['1 whole', 150]); addSv('Popcorn, air-popped', ['1 cup', 8]);

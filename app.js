@@ -17,7 +17,7 @@ const NUT = ['k', 'p', 'c', 'f', 'fib', 'sug', 'add', 'sat', 'na'];
 
 /* ---------- storage ---------- */
 const STORE = 'plateful.v1';
-const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1, body: {}, tips: 1, first: 0 }, foods: [], log: {}, health: {}, weight: {}, miss: [], hist: null });
+const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1, body: {}, tips: 1, first: 0 }, foods: [], log: {}, health: {}, weight: {}, miss: [], hist: null, hz: null });
 function merge(o) { const b = blank(); return { ...b, ...o, set: { ...b.set, ...(o.set || {}) } }; }
 let S = blank(), hadData = false;
 try { const t = localStorage.getItem(STORE); if (t) { S = merge(JSON.parse(t)); hadData = true; } } catch (e) {}
@@ -62,9 +62,11 @@ const unit = n => pts() ? (n === 1 ? 'point' : 'points') : 'calories';
 const goal = i => S.set.goal[i] || (S.set.target || 0) * { p: .2 / 4, c: .5 / 4, f: .3 / 9 }[i];
 const wkStart = k => shift(k, -((day(k).getDay() - S.set.first + 7) % 7));
 const week = k => { const s = wkStart(k); return Array.from({ length: 7 }, (_, i) => shift(s, i)); };
+/* The weekly extra is set aside from the daily target, so target x 7 stays the whole week's total. */
+const dayBudget = () => inU(Math.max(0, (S.set.target || 0) - (S.set.week || 0) / 7));
 /* Food uses the daily budget first, then activity, then the weekly extra (which restarts on the chosen first day). */
 function usage(k) {
-  const E = total(entries(k)), D = inU(S.set.target || 0), A = inU((S.health[k]?.burned || 0) * S.set.back / 100), over = Math.max(0, E - D), act = Math.min(over, A);
+  const E = total(entries(k)), D = dayBudget(), A = inU((S.health[k]?.burned || 0) * S.set.back / 100), over = Math.max(0, E - D), act = Math.min(over, A);
   return { E, D, A, act, wk: over - act };
 }
 function status(k) {
@@ -137,6 +139,7 @@ function vFoods() {
   const block = (h, l, none) => `<section><h2>${h}</h2>${l.map(f => foodRow(f, f.items ? 'editRecipe' : f.own ? 'editFood' : 'open')).join('') || `<p class="soft" style="margin-top:6px">${none}</p>`}</section>`;
   return `<div class="hero"><h1 style="font-size:36px;margin:12px 0 14px">My foods</h1><div class="two"><button style="background:var(--b);color:#2b1320;font-weight:700" data-a="newRecipe">New recipe</button><button style="background:#ffffff24;font-weight:700" data-a="newFood">New food</button></div></div>
   ${block('Recipes', rec, 'Add ingredients once, then log a serving in one tap.')}${block('Favorites', fav, 'Open any food and tap the star to keep it here.')}${own.length ? block('Saved foods', own, '') : ''}
+  ${healthiFoods()}
   ${S.miss.length ? `<section><h2>Missing list</h2><p class="soft" style="margin:6px 0">Foods to ask for in the next update.</p>${S.miss.map((m, i) => `<div class="row"><span class="x" style="overflow-wrap:anywhere">${esc(m)}</span><button class="alt" data-a="unmiss" data-v="${i}" aria-label="Remove ${esc(m)}">Remove</button></div>`).join('<div style="height:8px"></div>')}<button class="go wide" style="margin-top:14px" data-a="copyMiss">Copy the list</button></section>` : ''}`;
 }
 /* Averages per logged day. Today is left out until it's over, and planned days never count. */
@@ -146,13 +149,13 @@ function periods(kind) {
   for (const k of Object.keys(S.log).sort().reverse()) {
     if (k >= now || !entries(k).length) continue;
     const id = kind === 'week' ? wkStart(k) : k.slice(0, 7), t = sum(entries(k)), p = by[id] ||= { id, days: [] };
-    p.days.push({ k, net: inU(S.set.target || 0) - total(entries(k)), cal: t.k, pro: t.p, gap: entries(k).some(e => e.food.n.p == null && eat(e).k > 0) });
+    p.days.push({ k, net: -usage(k).wk, cal: t.k, pro: t.p, gap: entries(k).some(e => e.food.n.p == null && eat(e).k > 0) });
   }
   return Object.values(by).map(p => ({ ...p, cal: p.days.reduce((a, d) => a + d.cal, 0) / p.days.length, pro: p.days.reduce((a, d) => a + d.pro, 0) / p.days.length, name: kind === 'week' ? `${sd(p.id)} to ${sd(shift(p.id, 6))}` : day(p.id + '-01').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) }));
 }
 const range = (d, i) => { const v = d.map(x => x[i]); return [Math.min(...v), Math.max(...v)]; };
-// daily budget minus what was eaten, added up: minus means over, plus means under. Activity and weekly extra aren't counted.
-const net = p => { const n = p.days.reduce((a, d) => a + d.net, 0); return (n > 0 ? '+' : '') + r0(n); };
+// what is left of the weekly extra after the week's over days; activity is used up first. Plus means left over, minus means over.
+const net = p => { const n = inU(S.set.week || 0) + p.days.reduce((a, d) => a + d.net, 0); return (n > 0 ? '+' : '') + r0(n); };
 const nDays = n => `${n} ${n === 1 ? 'day' : 'days'}`;
 /* Old notes, such as "Week 20: 1373-2001 (43.4-73.7); -30; Avg. 1666/58.11" and "October Monthly Average: 1460; 52.45" */
 function parseNotes(text) {
@@ -184,6 +187,34 @@ function history() {
     ? `<div class="avg av"><span>Week ${p.n}<span class="soft">${ro(p.lo, p.hi, 'cal')}${ro(p.plo, p.phi, 'g protein')}${p.net == null ? '' : `<br>Points: ${p.net > 0 ? '+' : ''}${p.net}`}${p.note ? '<br>' + esc(p.note) : ''}</span></span><b>${p.cal == null ? '–' : r0(p.cal)}</b><b>${p.pro == null ? '–' : r0(p.pro) + ' g'}</b></div>`
     : `<div class="avg av"><span>${esc(p.name || (p.a ? `Weeks ${p.a} to ${p.b}` : 'Month'))}${p.name && p.a ? `<br><span class="soft">Weeks ${p.a} to ${p.b}</span>` : ''}</span><b>${r0(p.cal)}</b><b>${r0(p.pro)} g</b></div>`).join('') || '<p class="soft">None in the notes.</p>'}`;
 }
+/* Healthi "Export Logs" file. It has daily BITES and food names, but no calories, so it never feeds the calorie averages. */
+function parseHealthi(text) {
+  const out = { days: {}, food: [] }; let mode = '';
+  for (const raw of text.replace(/\u00a0/g, ' ').split(/\r?\n/)) {
+    const l = raw.trim(); if (/^"?Date"?,/.test(l)) { mode = /Daily Consumed/.test(l) ? 'd' : /Food Score/.test(l) ? 'f' : ''; continue; }
+    const m = l.match(/^"?(\d{4}-\d\d-\d\d)"?,(.*)$/); if (!m || !mode) continue;
+    const c = m[2].startsWith('"') ? m[2].replace(/^"|"$/g, '').split('","') : m[2].split(',');
+    if (mode === 'd' && c.length >= 4 && c.slice(0, 4).every(x => isFinite(x))) out.days[m[1]] = c.slice(0, 4).map(Number);
+    if (mode === 'f' && c.length >= 5) { const p = c[1].split(' \u2022 '); out.food.push({ d: m[1], name: c[0].trim(), brand: p.length > 1 ? p[0].trim() : '', sv: p.at(-1).trim() }); }
+  }
+  return out;
+}
+function addHealthi(x) {
+  const h = S.hz || { days: {}, foods: [] }, by = new Map(h.foods.map(f => [f.name + '|' + f.brand, { ...f }]));
+  for (const f of x.food) { if (h.days[f.d]) continue; const k = f.name + '|' + f.brand, o = by.get(k); if (o) { o.n++; o.sv = f.sv; } else by.set(k, { name: f.name, brand: f.brand, sv: f.sv, n: 1 }); }
+  return { days: { ...h.days, ...x.days }, foods: [...by.values()].sort((a, b) => b.n - a.n).slice(0, 400) };
+}
+function healthiWeeks() {
+  const h = S.hz; if (!h) return ''; const by = {};
+  for (const k of Object.keys(h.days).sort()) if (h.days[k][1] > 0) { const id = span === 'week' ? wkStart(k) : k.slice(0, 7); (by[id] ||= []).push(h.days[k]); }
+  const L = Object.entries(by).reverse(); if (!L.length) return '';
+  return `<details style="margin-top:14px"><summary>From Healthi, in BITES</summary><div class="avg soft"><span>Per logged day</span><span>Average</span><span>${span === 'week' ? 'Week left' : ''}</span></div>${L.map(([id, d]) => `<div class="avg av"><span>${span === 'week' ? `${sd(id)} to ${sd(shift(id, 6))}` : day(id + '-01').toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}<br><span class="soft">${nDays(d.length)} logged, ${Math.min(...d.map(x => x[1]))} to ${Math.max(...d.map(x => x[1]))}</span></span><b>${r0(d.reduce((a, x) => a + x[1], 0) / d.length)}</b><b>${span === 'week' ? (d.at(-1)[3] > 0 ? '+' : '') + d.at(-1)[3] : ''}</b></div>`).join('')}</details>`;
+}
+let hzAll = false;
+function healthiFoods() {
+  const f = S.hz?.foods || []; if (!f.length) return '';
+  return `<section><h2>Often eaten in Healthi</h2><p class="soft" style="margin:6px 0">Tap one to find it here. Tap Done once it's saved.</p>${f.slice(0, hzAll ? 400 : 12).map(x => { const i = f.indexOf(x); return `<div class="row"><button class="item x" data-a="hzFind" data-v="${i}"><span class="x"><span class="nm">${esc(x.name)}</span><span class="soft">${x.brand ? esc(x.brand) + ', ' : ''}${esc(x.sv)}, ${x.n} times</span></span></button><button class="alt" data-a="hzDone" data-v="${i}" aria-label="Done with ${esc(x.name)}">Done</button></div>`; }).join('')}${!hzAll && f.length > 12 ? `<button class="alt wide" style="margin-top:10px" data-a="hzMore">Show all ${f.length}</button>` : ''}</section>`;
+}
 let pasted = '';
 const notesSheet = () => ({ title: 'Bring in old notes', after: notesShow, body: `<div class="stackv"><p>In the Notes app, open the note, select all the text and copy it. Then paste it here.</p><textarea id="n-text" rows="8" aria-label="Notes text" placeholder="Week 1: 1400-1800 (45-70); -5; Avg. 1600/58"></textarea><div id="n-out" role="status"></div><p class="soft">This stays on this phone.</p></div>` });
 function notesShow() {
@@ -195,8 +226,8 @@ function averages() {
   const P = periods(span).slice(0, span === 'week' ? 13 : 24), gap = P.some(p => p.days.some(d => d.gap));
   return `<section><h2>Averages</h2><div class="seg plain" role="group" aria-label="Show averages by">${[['week', 'By week'], ['month', 'By month']].map(([v, n]) => `<button data-a="span" data-v="${v}" aria-pressed="${span === v}">${n}</button>`).join('')}</div>
   ${P.length ? `<div class="avg soft"><span>Per logged day</span><span>Calories</span><span>Protein</span></div>${P.map(p => `<details class="av"><summary class="avg"><span>${p.name}<br><span class="soft">${nDays(p.days.length)} logged${p.days.length > 1 ? `<br>${range(p.days, 'cal').map(r0).join(' to ')} cal<br>${range(p.days, 'pro').map(r0).join(' to ')} g protein` : ''}${span === 'week' && S.set.target ? `<br>${pts() ? 'Points' : 'Calories'}: ${net(p)}` : ''}</span></span><b>${r0(p.cal)}</b><b>${r0(p.pro)} g</b></summary>${p.days.map(d => `<div class="avg soft"><span>${day(d.k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span><span>${r0(d.cal)}</span><span>${r0(d.pro)} g</span></div>`).join('')}</details>`).join('')}
-  <p class="soft" style="margin:10px 0">Tap a row to see each day. Days with nothing logged don't count, and today joins in tomorrow.${span === 'week' ? ' The plus or minus is how far under or over the daily budget the week came out, before activity.' : ''}${gap ? ' Some foods, such as Quick calories, have no protein number, so real protein may be higher.' : ''}</p><button class="alt wide" data-a="copyAvg">Copy for Notes</button>` : '<p class="soft" style="margin-top:8px">Averages start the day after your first logged day.</p>'}
-  ${history()}<button class="alt wide" style="margin-top:10px" data-a="notes">${S.hist ? 'Replace imported notes' : 'Bring in old notes'}</button></section>`;
+  <p class="soft" style="margin:10px 0">Tap a row to see each day. Days with nothing logged don't count, and today joins in tomorrow.${span === 'week' ? ' The plus or minus is the weekly extra left at the end: minus means the week went over.' : ''}${gap ? ' Some foods, such as Quick calories, have no protein number, so real protein may be higher.' : ''}</p><button class="alt wide" data-a="copyAvg">Copy for Notes</button>` : '<p class="soft" style="margin-top:8px">Averages start the day after your first logged day.</p>'}
+  ${healthiWeeks()}${history()}<button class="alt wide" style="margin-top:10px" data-a="notes">${S.hist ? 'Replace imported notes' : 'Bring in old notes'}</button><button class="alt wide" style="margin-top:10px" data-a="hzPick">Bring in a Healthi export</button><input id="hzFile" type="file" accept=".csv,text/csv,text/plain" multiple hidden></section>`;
 }
 function vTrends() {
   const W = Object.entries(S.weight).sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-90), u = S.set.unit;
@@ -221,7 +252,7 @@ function vSet() {
   <section class="stackv"><label>Daily calorie target<input id="s-target" type="number" inputmode="numeric" min="1" value="${s.target ?? ''}"></label><button class="alt" data-a="calc">Work it out from height and weight</button><p class="soft" id="lowNote" ${s.target && s.target < 1200 ? '' : 'hidden'}>Targets under 1,200 are best set with a doctor or dietitian.</p>
   <label>Week starts on<select id="s-first">${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((n, i) => `<option value="${i}" ${s.first === i ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
   <label>Main number<select id="s-mode"><option value="pts" ${pts() ? 'selected' : ''}>Points</option><option value="kcal" ${pts() ? '' : 'selected'}>Calories</option></select></label>
-  <label>Weekly extra, in calories<input id="s-week" type="number" inputmode="numeric" min="0" step="50" value="${s.week || ''}" placeholder="None"></label><p class="soft">A cushion to spend on any day of the week. 50 calories is 1 point, so 1,750 is 35 points.</p>
+  <label>Weekly extra, in calories<input id="s-week" type="number" inputmode="numeric" min="0" step="50" value="${s.week || ''}" placeholder="None"></label><p class="soft">A cushion to spend on any day of the week. 50 calories is 1 point, so 1,750 is 35 points. It comes out of the daily target, so the week's total stays the same.${s.target && s.week ? ` Right now that's ${r0(dayBudget())} ${unit(2)} a day plus ${r0(inU(s.week))} for the week.` : ''}</p>
   <div class="three">${[['p', 'Protein, g'], ['c', 'Carbs, g'], ['f', 'Fat, g']].map(([i, l]) => `<label>${l}<input id="s-g${i}" data-goal="${i}" type="number" inputmode="numeric" min="0" value="${s.goal[i] || ''}" placeholder="${r0(goal(i))}"></label>`).join('')}</div><p class="soft">Leave these empty to split the calorie target 20% protein, 50% carbs and 30% fat.</p>
   <label>Streak on the Today screen<select id="s-streak"><option value="1" ${s.streak ? 'selected' : ''}>Show</option><option value="0" ${s.streak ? '' : 'selected'}>Hide</option></select></label>
   <label>Activity ideas when over for the day<select id="s-tips"><option value="1" ${s.tips ? 'selected' : ''}>Show</option><option value="0" ${s.tips ? '' : 'selected'}>Hide</option></select></label>
@@ -535,7 +566,10 @@ const A = {
     put(P.food, sv, P.qty, P.meal, [cur, ...P.days]); view = 'today'; done();
   },
   pday(v, b) { const on = P.days.includes(v); P.days = on ? P.days.filter(k => k !== v) : [...P.days, v]; b.setAttribute('aria-pressed', !on); },
-  more() { $('#toast').hidden = true; more?.(); }, notes() { pasted = ''; stack = []; push(notesSheet); },
+  more() { $('#toast').hidden = true; more?.(); }, hzPick() { $('#hzFile').click(); }, hzMore() { hzAll = true; const y = scrollY; render(); scrollTo(0, y); },
+  hzFind(v) { const f = S.hz.foods[+v]; A.add(); q = f.name.replace(/[^\w\s'&%./-]/g, ' ').replace(/\s+/g, ' ').trim(); draw(); },
+  hzDone(v) { const old = S.hz, i = +v, f = old.foods[i]; S.hz = { ...old, foods: old.foods.filter((_, j) => j !== i) }; save(); const y = scrollY; render(); scrollTo(0, y); toast('Done with ' + f.name, 'Undo', () => { S.hz = old; save(); render(); }); },
+  notes() { pasted = ''; stack = []; push(notesSheet); },
   saveNotes() { const { weeks, months } = parseNotes(pasted), old = S.hist; S.hist = { weeks, months }; save(); done(); toast('Notes saved on this phone', 'Undo', () => { S.hist = old; save(); render(); }); },
   span(v) { span = v; const y = scrollY; render(); scrollTo(0, y); },
   async copyAvg() { const t = `Plateful averages ${span === 'week' ? 'by week' : 'by month'}\n` + periods(span).map(p => `${p.name}: ${range(p.days, 'cal').map(Math.round).join('-')}; ${range(p.days, 'pro').map(r1).join('-')}${span === 'week' ? '; ' + net(p) : ''}; Avg. ${Math.round(p.cal)}/${r1(p.pro)}`).join('\n'); try { await navigator.clipboard.writeText(t); toast('Copied'); } catch (e) { toast('Copying was blocked.'); } },
@@ -610,6 +644,12 @@ document.addEventListener('change', async e => {
   if (t.id === 's-back') { S.set.back = +v; save(); } if (t.id === 's-key') { S.set.key = v.trim(); save(); }
   if (t.id === 's-unit' && v !== S.set.unit) { const f = v === 'kg' ? 1 / 2.20462 : 2.20462; for (const k in S.weight) S.weight[k] = r1(S.weight[k] * f); S.set.unit = v; S.set.body = {}; save(); }
   const file = t.files?.[0]; if (!file) return;
+  if (t.id === 'hzFile') {
+    const old = S.hz; let n = 0;
+    for (const x of t.files) { const p = parseHealthi(await x.text()); n += Object.keys(p.days).length; if (Object.keys(p.days).length) S.hz = addHealthi(p); }
+    if (!n) return toast("That doesn't look like a Healthi export. Use the CSV file from Export Logs.");
+    save(); render(); return toast(`Brought in ${n} days from Healthi`, 'Undo', () => { S.hz = old; save(); render(); });
+  }
   if (t.id === 'labelFile') readLabel(file);
   if (t.id === 'snapFile') { try { const c = await picture(file, 1600), code = await decode(c.getContext('2d').getImageData(0, 0, c.width, c.height)); if (code) lookup(code); else toast('No barcode found in that photo. Try closer, or type the number.'); } catch (x) { toast("Couldn't read that photo."); } }
   if (t.id === 's-file') { try { const o = JSON.parse(await file.text()); if (o.v !== 1 || typeof o.log !== 'object') throw 0; const old = S; S = merge(o); S.set.key ||= old.set.key; save(); render(); toast('Backup restored', 'Undo', () => { S = old; save(); render(); }); } catch (x) { toast("That file isn't a Plateful backup."); } }
