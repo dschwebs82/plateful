@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src https://health.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; base-uri 'none'; form-action 'self'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Fitbit test</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10181b);--ink:light-dark(#13262b,#e9f3f5);--soft:light-dark(#51676d,#a5bcc2);--fill:light-dark(#eef4f5,#1b282c);--act:light-dark(#0d5c6b,#7fd6e5);--on:light-dark(#fff,#0b2329);--bad:light-dark(#a3261c,#ff9d92)}
+*{box-sizing:border-box}body{margin:0 auto;max-width:560px;padding:24px 18px 48px;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,-apple-system,sans-serif}
+h1{font-size:28px;line-height:1.15;margin:0 0 6px}h2{font-size:18px;margin:0}p{margin:6px 0}.soft{color:var(--soft);font-size:15px}
+label{display:block;margin:20px 0 12px;font-weight:600}input{display:block;width:100%;margin-top:6px;padding:13px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:12px}
+button{width:100%;min-height:50px;padding:12px;border:0;border-radius:12px;font:600 17px system-ui,sans-serif;background:var(--act);color:var(--on)}button.alt{background:var(--fill);color:var(--ink);margin-top:12px}button:disabled{opacity:.55}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+#out section{background:var(--fill);border-radius:14px;padding:14px 16px;margin-top:12px}#out b{font-size:26px;display:block;line-height:1.2;margin-top:4px}.bad{color:var(--bad)}#msg{min-height:1.5em;margin:14px 0 0}
+</style>
+</head>
+<body>
+<h1>Fitbit test</h1>
+<p>This checks whether her Fitbit data can come straight from Google to this phone.</p>
+<p class="soft">Nothing it reads is saved or sent anywhere. It's gone when you close the page.</p>
+<form id="f"><label>Google client ID<input id="cid" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ends in .apps.googleusercontent.com"></label>
+<button id="go">Sign in with Google</button></form>
+<p id="msg" role="status"></p>
+<div id="out"></div>
+<button id="copy" class="alt" hidden>Copy a report without health numbers</button>
+<script src="https://accounts.google.com/gsi/client" defer></script>
+<script src="test.js" defer></script>
+</body>
+</html>
