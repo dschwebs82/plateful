@@ -17,8 +17,8 @@ const NUT = ['k', 'p', 'c', 'f', 'fib', 'sug', 'add', 'sat', 'na'];
 
 /* ---------- storage ---------- */
 const STORE = 'plateful.v1';
-const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1, body: {}, tips: 1, first: 0 }, foods: [], log: {}, health: {}, weight: {}, miss: [], hist: null, hz: null, memo: [] });
-function merge(o) { const b = blank(); return { ...b, ...o, memo: Array.isArray(o.memo) ? o.memo : [], set: { ...b.set, ...(o.set || {}) } }; }
+const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1, body: {}, tips: 1, first: 0 }, foods: [], log: {}, health: {}, weight: {}, miss: [], hist: null, hz: null, memo: [], acts: {} });
+function merge(o) { const b = blank(); return { ...b, ...o, memo: Array.isArray(o.memo) ? o.memo : [], acts: o.acts && typeof o.acts === 'object' ? o.acts : {}, set: { ...b.set, ...(o.set || {}) } }; }
 let S = blank(), hadData = false;
 try { const t = localStorage.getItem(STORE); if (t) { S = merge(JSON.parse(t)); hadData = true; } } catch (e) {}
 function save() {
@@ -57,6 +57,9 @@ const pts = () => S.set.mode !== 'kcal';
 const toPts = (food, k) => { const s = score(food); return Math.round(k / 50 * (s == null ? 1 : 1.3 - .06 * s)); };
 const U = e => pts() ? toPts(e.food, eat(e).k) : eat(e).k;
 const total = l => l.reduce((a, e) => a + U(e), 0);
+// her own entries count only when the Fitbit wasn't worn, so nothing is counted twice
+const extraAct = k => (S.acts[k] || []).reduce((a, x) => a + (x.worn ? 0 : x.k), 0);
+const burned = k => (S.health[k]?.burned || 0) + extraAct(k);
 const inU = k => pts() ? Math.round(k / 50) : Math.round(k);
 const unit = n => pts() ? (n === 1 ? 'point' : 'points') : 'calories';
 const goal = i => S.set.goal[i] || (S.set.target || 0) * { p: .2 / 4, c: .5 / 4, f: .3 / 9 }[i];
@@ -66,7 +69,7 @@ const week = k => { const s = wkStart(k); return Array.from({ length: 7 }, (_, i
 const dayBudget = () => inU(Math.max(0, (S.set.target || 0) - (S.set.week || 0) / 7));
 /* Food uses the daily budget first, then activity, then the weekly extra (which restarts on the chosen first day). */
 function usage(k) {
-  const E = total(entries(k)), D = dayBudget(), A = inU((S.health[k]?.burned || 0) * S.set.back / 100), over = Math.max(0, E - D), act = Math.min(over, A);
+  const E = total(entries(k)), D = dayBudget(), A = inU(burned(k) * S.set.back / 100), over = Math.max(0, E - D), act = Math.min(over, A);
   return { E, D, A, act, wk: over - act };
 }
 function status(k) {
@@ -120,8 +123,10 @@ function vToday() {
     ${l.map(e => `<button class="item" data-a="edit" data-v="${e.id}">${badge(score(e.food))}<span class="x"><span class="nm">${esc(e.food.name)}</span><span class="soft">${esc(amount(e))}</span></span><span class="k">${r0(U(e))}</span></button>`).join('')}
     ${prev ? `<button class="soft" style="padding:0;text-decoration:underline" data-a="repeat" data-v="${m}">Repeat the day before</button>` : ''}</div>`;
   }).join('')}</section>
-  ${cur > now ? '<section class="soft">Planned ahead. These foods count on the day itself, not today.</section>' : `<section><div class="card"><div class="row"><h2 class="x">Activity</h2><button class="alt" style="background:var(--bg)" data-a="health">Enter by hand</button></div>
-  <div class="two" style="margin-top:8px"><div><b class="big" style="font-size:30px">${h.steps == null ? '–' : r0(h.steps)}</b><div class="soft">steps</div></div><div><b class="big" style="font-size:30px">${h.burned == null ? '–' : r0(h.burned)}</b><div class="soft">active calories, ${S.set.back}% added back</div></div></div>${cur === now ? syncBtn('Update from Fitbit') : ''}</div></section>`}
+  ${cur > now ? '<section class="soft">Planned ahead. These foods count on the day itself, not today.</section>' : `<section><div class="card"><div class="row"><h2 class="x">Activity</h2><button class="alt" style="background:var(--bg)" data-a="health">Edit totals</button></div>
+  <div class="two" style="margin-top:8px"><div><b class="big" style="font-size:30px">${h.steps == null ? '–' : r0(h.steps)}</b><div class="soft">steps</div></div><div><b class="big" style="font-size:30px">${h.burned == null && !extraAct(cur) ? '–' : r0(burned(cur))}</b><div class="soft">active calories, ${S.set.back}% added back</div></div></div>${extraAct(cur) && h.burned != null ? `<p class="soft" style="margin-top:8px">${r0(h.burned)} from Fitbit plus ${r0(extraAct(cur))} you added.</p>` : ''}
+  ${(S.acts[cur] || []).length ? `<div style="margin-top:8px">${S.acts[cur].map(x => `<button class="item" data-a="actEdit" data-v="${x.id}"><span class="x"><span class="nm">${esc(x.n)}</span><span class="soft">${r0(x.min)} min, ${EFF[x.lv].toLowerCase()}${x.worn ? ', in the Fitbit number' : ''}</span></span><span class="k">${r0(x.k)} cal</span></button>`).join('')}</div>` : ''}
+  <button class="${cur === now ? 'alt' : 'go'} wide" style="margin-top:14px${cur === now ? ';background:var(--bg);font-weight:700' : ''}" data-a="act">Add activity</button>${cur === now ? syncBtn('Update from Fitbit') : ''}</div></section>`}
   <section><div class="row"><h2 class="x">Notes</h2><button class="plus" data-a="memo" aria-label="Add a note">+</button></div>${(l => l.length ? l.map(memoRow).join('') : `<p class="soft" style="margin-top:4px">${S.memo.length ? 'No other notes.' : 'Foods to try, things to buy, anything to remember.'}</p>`)(S.memo.filter(m => !memoDue().includes(m)))}</section>`;
 }
 /* notes for later: shown under the day's meals, and at the top once their day comes */
@@ -271,7 +276,7 @@ function vSet() {
   <section><h2>Backup</h2><p class="soft" style="margin:6px 0 12px">The log lives only on this phone. Save a copy now and then, and before changing phones.</p><div class="two"><button class="go" data-a="backup">Save a copy</button><button class="alt" data-a="restore">Restore a copy</button></div><input id="s-file" type="file" accept=".json,application/json" hidden></section>
   <section><h2>How points work</h2><p class="soft" style="margin-top:6px">Points are Plateful's own measure, so they won't match Healthi's BITES. 50 calories is about 1 point. Foods with a high score cost up to 30% less, and low-scoring foods cost up to 24% more. Food uses the daily points first, then activity, then the weekly extra.</p></section>
   <section><h2>How the score works</h2><p class="soft" style="margin-top:6px">Every food starts at 5. Protein and fiber move it up. Sugar, saturated fat and sodium move it down, all compared per 100 calories. Sugar in whole foods such as fruit isn't counted against them. It's a rough guide for comparing foods, not medical advice. A dash means the label was missing a number.</p></section>
-  <section class="soft">Starbucks numbers are for standard U.S. recipes, collected by starbucksnutrition.org in November 2026, and other restaurants come from calorieorder.com in October 2026. Custom orders change the numbers. Other food data: Open Food Facts contributors (Open Database License) and USDA FoodData Central. Entries can be wrong, so check the package when it matters.</section>`;
+  <section class="soft">Starbucks numbers are for standard U.S. recipes, collected by starbucksnutrition.org in November 2026, and other restaurants come from calorieorder.com in October 2026. Custom orders change the numbers. Other food data: Open Food Facts contributors (Open Database License) and USDA FoodData Central. Activity estimates use the 2024 Adult Compendium of Physical Activities. Entries can be wrong, so check the package when it matters.</section>`;
 }
 const howTo = () => `<details><summary>Set up the Shortcut (about 10 minutes)</summary><ol class="soft"><li>In Google Health, under Partner Apps, connect Apple Health and allow steps, active calories and weight.</li><li>In the Shortcuts app, tap + and name it exactly <b>Plateful</b>. The update button finds it by that name.</li><li>Add <b>Find Health Samples</b>: Type is Steps, Start Date is today. If a Source filter is offered, pick Google Health so the iPhone's own steps aren't counted twice.</li><li>Add <b>Calculate Statistics</b>: Sum.</li><li>Repeat both for Active Energy (or Active Calories).</li><li>For weight, add Find Health Samples: Type is Weight, sort by Start Date, latest first, limit 1.</li><li>Add a <b>Text</b> box with three lines: steps: (first sum), burned: (second sum), weight: (weight).</li><li>Add <b>Copy to Clipboard</b>.</li></ol><p class="soft">After that: tap Update from Fitbit on the Today screen, return to Plateful, and tap Finish update.</p></details>`;
 
@@ -536,9 +541,42 @@ function calcShow() {
 
 /* quick calories, health */
 const quickSheet = () => ({ title: 'Quick calories', body: `<form id="qform" class="stackv"><p class="soft">Handy for restaurants that post calories on the menu.</p><label>What was it?<input id="q-name" placeholder="Restaurant meal"></label><label>Calories<input id="q-k" type="number" inputmode="numeric" min="0" step="any" required></label><button class="go">Next</button></form>` });
+const EFF = ['Easy', 'Medium', 'Hard'];
+let X = null, xq = '';
+const lastKg = () => { const w = Object.entries(S.weight).filter(e => e[0] <= cur).sort((a, b) => a[0] < b[0] ? 1 : -1)[0]?.[1] ?? Object.entries(S.weight).sort()[0]?.[1] ?? num(S.set.body?.w); return w ? S.set.unit === 'kg' ? w : w / 2.20462 : null; };
+const metOf = n => ACTS.flatMap(g => g[1]).find(a => a[0] === n)?.[1] || [3, 5, 7.5];
+// calories above resting, since resting calories are already part of the daily target
+const actK = x => { const kg = lastKg() || (x.w ? S.set.unit === 'kg' ? x.w : x.w / 2.20462 : 0); return Math.round((metOf(x.n)[x.lv] - 1) * kg * (x.min || 0) / 60); };
+const usual = () => { const seen = {}; for (const k of Object.keys(S.acts).sort().reverse()) for (const x of [...S.acts[k]].reverse()) { (seen[x.n] ||= { x, c: 0 }).c++; } return Object.values(seen).sort((a, b) => b.c - a.c).slice(0, 5).map(o => o.x); };
+const actRow = (n, s, v, plus = '') => `<div class="row"><button class="item x" data-a="actPick" data-v="${esc(n)}"><span class="x"><span class="nm">${esc(n)}</span>${s ? `<span class="soft">${s}</span>` : ''}</span></button>${plus}</div>`;
+function actList() {
+  const w = plain(xq).split(' ').filter(Boolean), hit = a => { const t = plain(a[0] + ' ' + a[2]); return w.every(x => (' ' + t).includes(' ' + x)); }, name = xq.trim(), u = w.length ? [] : usual();
+  const g = ACTS.map(([h, l]) => [h, l.filter(a => !w.length || hit(a))]).filter(x => x[1].length), exact = ACTS.some(x => x[1].some(a => a[0].toLowerCase() === name.toLowerCase()));
+  $('#x-res').innerHTML = (u.length ? `<h3 style="margin-top:14px">Your usual</h3>${u.map(x => actRow(x.n, `${r0(x.min)} min, ${EFF[x.lv].toLowerCase()}`, x.id, `<button class="plus" data-a="actFast" data-v="${x.id}" aria-label="Add ${esc(x.n)}, ${r0(x.min)} minutes, now">+</button>`)).join('')}` : '')
+    + g.map(([h, l]) => `<h3 style="margin-top:14px">${h}</h3>${l.map(a => actRow(a[0])).join('')}`).join('') + (name && !exact ? `<button class="go wide" style="margin-top:16px" data-a="actPick" data-v="${esc(name)}">Add "${esc(name)}" myself</button>` : '');
+}
+const actSheet = () => ({ title: 'Add activity', after: actList, body: `<input id="x-q" type="search" placeholder="Search, or name your own" aria-label="Search activities" autocomplete="off" value="${esc(xq)}"><div id="x-res"></div>` });
+const segs = (id, l, on) => `<div class="seg plain" role="group" style="margin:6px 0 0;grid-template-columns:repeat(${l.length},1fr)">${l.map(([v, n]) => `<button type="button" data-a="${id}" data-v="${v}" aria-pressed="${on === v}">${n}</button>`).join('')}</div>`;
+function actForm() {
+  const ask = !lastKg();
+  return { title: X.n, after: actShow, body: `<form id="xform" class="stackv">${ask ? `<label>Your weight, ${S.set.unit}<input id="x-w" type="number" inputmode="decimal" min="50" max="800" step="any" value="${X.w || ''}"></label><p class="soft" style="margin-top:-6px">Only used to estimate calories.</p>` : ''}
+  <label>Minutes<input id="x-min" type="number" inputmode="numeric" min="1" max="1440" step="1" required value="${X.min || ''}"></label>
+  <div>How hard was it?${segs('actLv', [[0, 'Easy'], [1, 'Medium'], [2, 'Hard']], X.lv)}<p class="soft" id="x-hint" style="margin-top:6px"></p></div>
+  <label>Active calories<input id="x-k" type="number" inputmode="numeric" min="0" max="5000" step="1" required value="${X.k ?? ''}"></label><p class="soft" style="margin-top:-6px">An estimate. If a watch or machine gave a number, type that instead.</p>
+  <div>Were you wearing your Fitbit?${segs('actWorn', [[1, 'Yes'], [0, 'No']], X.worn)}<p class="soft" id="x-note" style="margin-top:6px"></p></div>
+  <button class="go">${X.id ? 'Save' : 'Add activity'}</button>${X.id ? '<button type="button" class="alt" data-a="actDel">Remove</button>' : ''}</form>` };
+}
+function actShow() {
+  if (!X.own) { X.k = X.min ? actK(X) || null : null; $('#x-k').value = X.k ?? ''; }
+  document.querySelectorAll('#xform [data-a=actLv]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === X.lv)); document.querySelectorAll('#xform [data-a=actWorn]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === X.worn));
+  $('#x-hint').textContent = ['Easy: you could sing.', 'Medium: you could talk, but not sing.', 'Hard: only a few words at a time.'][X.lv];
+  const add = inU((X.k || 0) * S.set.back / 100);
+  $('#x-note').textContent = X.worn == null ? 'This keeps a workout from being counted twice.' : X.worn ? 'It goes on the list, but adds nothing extra. The Fitbit already counted it.' : !S.set.back ? 'It goes on the list. Settings is set to add no activity back to the budget.' : `Adds ${add} ${unit(add)} to the day${S.set.back < 100 ? `, with ${S.set.back}% added back` : ''}.`;
+}
+function putAct(x) { (S.acts[cur] ||= []).push(x); save(); done(); toast(`Added ${x.n}`, 'Undo', () => { S.acts[cur] = S.acts[cur].filter(y => y !== x); save(); render(); }); }
 function healthSheet() {
   const h = S.health[cur] || {};
-  return { title: 'Activity and weight', body: `  <form id="hform" class="stackv"><label>Steps<input id="h-steps" type="number" inputmode="numeric" min="0" step="any" value="${h.steps ?? ''}"></label><label>Active calories burned<input id="h-burned" type="number" inputmode="numeric" min="0" step="any" value="${h.burned ?? ''}"></label><label>Weight, ${S.set.unit}<input id="h-weight" type="number" inputmode="decimal" min="0" step="any" value="${S.weight[cur] ?? ''}"></label><button class="go">Save</button></form>
+  return { title: 'Activity and weight', body: `  <form id="hform" class="stackv"><label>Steps<input id="h-steps" type="number" inputmode="numeric" min="0" step="any" value="${h.steps ?? ''}"></label><label>Active calories from Fitbit<input id="h-burned" type="number" inputmode="numeric" min="0" step="any" value="${h.burned ?? ''}"></label><label>Weight, ${S.set.unit}<input id="h-weight" type="number" inputmode="decimal" min="0" step="any" value="${S.weight[cur] ?? ''}"></label><button class="go">Save</button></form>
   ${entries(cur).length ? `<button class="alt wide" style="margin-top:12px" data-a="copyK">Copy ${r0(sum(entries(cur)).k)} calories eaten</button><p class="soft" style="margin-top:8px">To put it in Apple Health, run a Shortcut with Get Clipboard, then Log Health Sample (Dietary Energy). Do this once, at the end of the day.</p>` : ''}` };
 }
 function parseHealth(t) {
@@ -582,6 +620,12 @@ const A = {
   async copyAvg() { const t = `Plateful averages ${span === 'week' ? 'by week' : 'by month'}\n` + periods(span).map(p => `${p.name}: ${range(p.days, 'cal').map(Math.round).join('-')}; ${range(p.days, 'pro').map(r1).join('-')}${span === 'week' ? '; ' + net(p) : ''}; Avg. ${Math.round(p.cal)}/${r1(p.pro)}`).join('\n'); try { await navigator.clipboard.writeText(t); toast('Copied'); } catch (e) { toast('Copying was blocked.'); } },
   hush() { S.hush = today(); save(); render(); },
   unlog() { const e = P.edit, k = cur; S.log[k] = entries(k).filter(x => x !== e); save(); done(); toast('Removed ' + e.food.name, 'Undo', () => { (S.log[k] ||= []).push(e); save(); render(); }); },
+  act() { xq = ''; push(actSheet); },
+  actPick(v) { const u = usual().find(x => x.n === v); X = { n: v.slice(0, 60), min: u?.min || null, lv: u?.lv ?? 1, worn: u ? u.worn : null }; push(actForm); },
+  actFast(v) { const x = usual().find(y => y.id === v); if (x) putAct({ ...x, id: uid() }); },
+  actEdit(v) { const x = S.acts[cur].find(y => y.id === v); X = { ...x, own: 1 }; push(actForm); },
+  actLv(v) { X.lv = +v; X.own = 0; actShow(); }, actWorn(v) { X.worn = +v; actShow(); },
+  actDel() { const k = cur, l = S.acts[k], i = l.findIndex(y => y.id === X.id), x = l.splice(i, 1)[0]; save(); done(); toast('Removed ' + x.n, 'Undo', () => { l.splice(i, 0, x); save(); render(); }); },
   memo(v) { M = S.memo.find(m => m.id === v) || null; push(memoSheet); },
   memoDone(v) { const i = S.memo.findIndex(m => m.id === v); if (i < 0) return; const m = S.memo.splice(i, 1)[0]; save(); done(); toast('Note cleared', 'Undo', () => { S.memo.splice(i, 0, m); save(); render(); }); },
   undo() { undo?.(); $('#toast').hidden = true; },
@@ -634,11 +678,18 @@ document.addEventListener('submit', e => {
   if (id === 'fform') saveFood();
   if (id === 'qform') { const k = num($('#q-k').value); const f = { id: uid(), quick: 1, nog: 1, name: $('#q-name').value.trim() || 'Quick calories', brand: '', n: { k }, sv: [{ l: '1 serving', g: 100 }] }; stack.pop(); portion(f); }
   if (id === 'hform') { const g = i => num($('#h-' + i).value), o = { steps: g('steps'), burned: g('burned') }; S.health[cur] = o; delete S.weight[cur]; setHealth({ ...o, weight: g('weight') }); done(); }
+  if (id === 'xform') {
+    if (X.worn == null) return toast('Choose Yes or No for the Fitbit question.');
+    if (X.w && !lastKg()) S.set.body = { ...S.set.body, w: X.w };
+    const o = { id: X.id || uid(), n: X.n, min: X.min, lv: X.lv, k: Math.round(X.k || 0), worn: X.worn };
+    if (X.id) { Object.assign(S.acts[cur].find(y => y.id === X.id), o); save(); done(); toast('Saved'); } else putAct(o);
+  }
   if (id === 'mform') { const t = $('#m-text').value.trim(), d = $('#m-day').value || null; if (!t) return; if (M) Object.assign(M, { t, d }); else { S.memo.unshift({ id: uid(), t, d }); memoDraft = ''; } save(); done(); toast('Note saved'); }
   if (id === 'wform') { const w = num($('#f-w').value); if (w) { S.weight[today()] = w; save(); render(); } }
 });
 document.addEventListener('input', e => {
   const t = e.target, v = t.value;
+  if (t.id === 'x-q') { xq = v; actList(); } if (t.id === 'x-min') { X.min = num(v); X.own = 0; actShow(); } if (t.id === 'x-w') { X.w = num(v); actShow(); } if (t.id === 'x-k') { X.k = num(v); X.own = 1; actShow(); }
   if (t.id === 'm-text' && !M) memoDraft = v;
   if (t.id === 'n-text') { pasted = v; notesShow(); }
   if (t.id === 'a-q') { q = v; results(); } if (t.id === 'p-qty') { P.qty = num(v) || 0; portionSum(); }
