@@ -82,7 +82,7 @@ async function fitSync(quiet) {
   if (busy) return; busy = true; fitMsg = ''; if (!stack.length) render();
   let on = false; try { on = await ready(); } catch (e) { fitMsg = e.message; }
   if (!on) { busy = false; if (!stack.length) render(); if (!quiet) fitMsg ? toast(fitMsg) : signIn(); return; }
-  const F0 = S.fit, now = today(), from = F0.at ? [shift(key(new Date(F0.at)), -3), shift(now, -89)].sort()[1] : shift(now, -89), bad = [];
+  const F0 = S.fit, now = today(), from = F0.at ? [shift(key(new Date(F0.at)), -3), shift(now, -89)].sort()[1] : shift(now, -89), from0 = from, bad = [];
   const put1 = (k, o) => { F0.days[k] = { ...F0.days[k], ...o }; };
   const jobs = [
     ['steps', () => rollup('steps', from, now, 90, (k, p) => some(int(p.steps?.countSum)) && put1(k, { s: int(p.steps.countSum) }))],
@@ -99,7 +99,8 @@ async function fitSync(quiet) {
       do { const j = await gh('heart-rate/dataPoints:rollUp', { range: { startTime: day(a).toISOString(), endTime: new Date().toISOString() }, windowSize: '600s', ...(page ? { pageToken: page } : {}) });
         for (const p of j.rollupDataPoints || []) { const h = p.heartRate, d = new Date(p.startTime); if (h?.beatsPerMinuteAvg > 0) (got[key(d)] ||= []).push([d.getHours() * 60 + d.getMinutes(), ...['Avg', 'Min', 'Max'].map(i => Math.round(h['beatsPerMinute' + i]))]); } page = j.nextPageToken; } while (page && ++n < 20);
       for (const k in got) F0.hr[k] = got[k].sort((x, y) => x[0] - y[0]); for (const k in F0.hr) if (k < old) delete F0.hr[k]; }],
-    ['workouts', async () => { const got = []; await listAll('exercise/dataPoints:reconcile', `exercise.interval.civil_start_time >= "${from}"`, 25, p => { const x = fromExercise(p); if (x) got.push(x); }); F0.w = [...F0.w.filter(x => x.k < from), ...got].sort((a, b) => a.t < b.t ? 1 : -1); }]
+    ['workouts', async () => { const got = [], from = F0.wz ? from0 : shift(now, -89); // once: read older workouts again, for their heart rate zones
+      await listAll('exercise/dataPoints:reconcile', `exercise.interval.civil_start_time >= "${from}"`, 25, p => { const x = fromExercise(p); if (x) got.push(x); }); F0.w = [...F0.w.filter(x => x.k < from), ...got].sort((a, b) => a.t < b.t ? 1 : -1); F0.wz = 1; }]
   ];
   const res = await Promise.all(jobs.map(([n, f]) => f().then(() => null, e => ({ n, m: e.message }))));
   busy = false; for (const r of res) if (r) bad.push(r);
@@ -118,13 +119,18 @@ function fromExercise(p) {
   const e = p.exercise, i = e?.interval, k = fromCivil(i?.civilStartTime) || (i?.startTime && key(new Date(i.startTime))); if (!k) return null;
   const m = e.metricsSummary || {}, min = Math.round((secs(e.activeDuration) || (new Date(i.endTime) - new Date(i.startTime)) / 1000 || 0) / 60), t = i.civilStartTime?.time, hm = t ? `${String(t.hours || 0).padStart(2, '0')}:${String(t.minutes || 0).padStart(2, '0')}` : new Date(i.startTime).toTimeString().slice(0, 5);
   if (min < 1) return null;
-  return { k, t: `${k}T${hm}`, n: String(e.displayName || e.exerciseType || 'Workout').slice(0, 60), min, kcal: int(m.caloriesKcal), hr: int(m.averageHeartRateBeatsPerMinute), zm: int(m.activeZoneMinutes), mm: int(m.distanceMillimeters) };
+  return { k, t: `${k}T${hm}`, n: String(e.displayName || e.exerciseType || 'Workout').slice(0, 60), min, kcal: int(m.caloriesKcal), hr: int(m.averageHeartRateBeatsPerMinute), zm: int(m.activeZoneMinutes), mm: int(m.distanceMillimeters), z: zoneMins(m.heartRateZoneDurations) };
 }
+const zoneMins = h => h ? ['lightTime', 'moderateTime', 'vigorousTime', 'peakTime'].map(i => Math.round(secs(h[i]) / 6) / 10) : null;
 
 /* ---------- numbers ---------- */
 // Strain, 0 to 10: minutes with the heart rate up, harder zones counting more, flattening toward the top.
 const load = k => { const d = fd(k); return d.z ? d.z[1] + 2 * d.z[2] + 3 * d.z[3] : d.zm ?? null; };
-const strain = k => { const l = load(k); return l == null ? null : 10 * (1 - Math.exp(-l / 70)); };
+const toTen = l => l == null ? null : 10 * (1 - Math.exp(-l / 70));
+const strain = k => toTen(load(k));
+// the same score for one workout
+const effort = w => toTen(w.hand ? null : w.z ? w.z[1] + 2 * w.z[2] + 3 * w.z[3] : w.zm ?? null);
+const effortColor = e => e < 2 ? '#a9d8dc' : e < 5 ? '#8fd06c' : e < 7.5 ? '#ffd257' : '#ff9d73';
 const strainWord = s => s < 2 ? 'Light' : s < 5 ? 'Moderate' : s < 7.5 ? 'Hard' : 'Very hard';
 const worn = k => some(fd(k).s) && fd(k).s > 0;
 const avg = l => l.length ? l.reduce((a, b) => a + b, 0) / l.length : null, add = l => l.reduce((a, b) => a + (b || 0), 0);
@@ -148,7 +154,17 @@ function ring(v, goal, color, size, w, label, inner = '') {
 const when = t => { const d = new Date(t), n = new Date(); return (key(d) === key(n) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ') + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
 const updater = () => `<div class="foot"><span>${busy ? 'Updating…' : S.fit.at ? 'Updated ' + when(S.fit.at) : 'Not connected yet'}</span><button data-a="fsync" ${busy ? 'disabled' : ''}>${S.fit.at ? 'Update' : 'Connect Fitbit'}</button></div>${fitMsg ? `<p style="margin-top:10px;font-size:14px">${esc(fitMsg)}</p>` : ''}`;
 const dayName = k => k === today() ? 'Today' : k === shift(today(), -1) ? 'Yesterday' : day(k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-const workRow = w => `<div class="item"><span class="x"><span class="nm">${esc(w.n)}</span><span class="soft">${[`${r0(w.min)} min`, w.t && new Date(w.t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), w.hr && `${w.hr} bpm average`, w.mm > 1e5 && `${dist(w.mm)} ${distUnit()}`, w.hand && 'added by hand'].filter(Boolean).join(', ')}</span></span>${some(w.kcal) ? `<span class="k">${r0(w.kcal)} cal</span>` : ''}</div>`;
+const workLine = w => [`${r0(w.min)} min`, w.t && new Date(w.t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), w.hr && `${w.hr} bpm average`, w.mm > 1e5 && `${dist(w.mm)} ${distUnit()}`, w.hand && 'added by hand'].filter(Boolean).join(', ');
+const workRow = w => { const e = effort(w), tag = w.hand ? 'div' : 'button'; return `<${tag} class="item work" ${w.hand ? '' : `data-a="fwo" data-v="${esc(w.t)}"`}><span class="eff" ${e == null ? '' : `style="background:${effortColor(e)}" aria-label="Effort ${e.toFixed(1)}, ${strainWord(e)}"`}>${e == null ? '–' : e.toFixed(1)}</span><span class="x"><span class="nm">${esc(w.n)}</span><span class="soft">${e == null ? '' : strainWord(e) + ', '}${workLine(w)}</span></span>${some(w.kcal) ? `<span class="k">${r0(w.kcal)} cal</span>` : ''}</${tag}>`; };
+const workSheet = t => () => {
+  const w = S.fit.w.find(x => x.t === t); if (!w) return { title: 'Workout', body: '<p>This workout is no longer in your Fitbit data.</p>' };
+  const e = effort(w), past = S.fit.w.filter(x => x.t < t && same(x.n, w.n)).slice(0, 10).map(effort).filter(some), u = past.length > 2 ? avg(past) : null, mx = w.z && Math.max(...w.z, 1), nm = esc(w.n);
+  return { title: nm, body: `<p class="soft">${dayName(w.k)}, ${workLine(w)}${some(w.kcal) ? `, ${r0(w.kcal)} cal` : ''}</p>${e == null ? '<p style="margin-top:14px">No heart rate was recorded for this workout, so there\'s no effort score.</p>' : `
+  <div class="row" style="margin-top:14px;align-items:baseline"><b class="big">${e.toFixed(1)}</b><span class="x">${strainWord(e)} effort, out of 10</span></div><div class="meter"><i style="width:${e * 10}%"></i></div>
+  ${u == null ? '' : `<p>${e > u + .5 ? 'Harder than' : e < u - .5 ? 'Easier than' : 'About the same as'} usual for ${nm}, which averages ${u.toFixed(1)}.</p>`}
+  ${w.z ? `<h3 style="margin:20px 0 6px">Time in each heart rate zone</h3>${[['Light', '#a9d8dc'], ['Moderate', '#7fc25b'], ['Vigorous', '#ffd257'], ['Peak', '#ff8a5c']].map(([n, c], i) => `<div class="zrow"><span>${n}</span><span class="zbar"><i style="width:${w.z[i] / mx * 100}%;background:${c}"></i></span><b>${w.z[i] > 0 && w.z[i] < 1 ? '<1' : r0(w.z[i])} min</b></div>`).join('')}` : ''}
+  <p class="soft" style="margin-top:16px">Effort counts the minutes your heart rate was raised. Vigorous minutes count double and peak minutes count triple. It's the same 0 to 10 scale as the day's strain.</p>`}` };
+};
 
 const clock = m => new Date(2000, 0, 1, 0, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 function heart() {
@@ -224,7 +240,7 @@ function fTrends() {
   <section><h2>Steps, last 30 days</h2><div class="bars" style="gap:2px">${D.map(k => `<div style="height:${(fd(k).s || 0) / mx * 100}%;background:var(--l)" title="${sd(k)}: ${r0(fd(k).s)}"></div>`).join('')}${m30 ? `<hr style="bottom:${m30 / mx * 100}%">` : ''}</div><div class="row soft" style="justify-content:space-between"><span>${sd(D[0])}</span><span>${m30 ? 'Dashed line: average' : ''}</span><span>Today</span></div></section>
   <section><h2>Daily averages</h2><div class="seg plain" role="group">${[['week', 'By week'], ['month', 'By month']].map(([v, n]) => `<button data-a="fspan" data-v="${v}" aria-pressed="${fspan === v}">${n}</button>`).join('')}</div>${rows ? `<div class="avg soft"><span></span><span>Steps</span><span>Burned</span></div>${rows}` : '<p class="soft">Nothing yet.</p>'}</section>
   <section><h2>Resting heart rate</h2>${chart}</section>
-  <section><p class="soft">${S.fit.dev ? `Connected to ${esc(S.fit.dev)}. ` : ''}Strain is Plateful's own 0 to 10 score. It adds up the minutes your heart rate was raised, with harder zones counting more. It isn't medical advice.</p>${S.fit.at && (live() || kept()) ? '<button class="alt wide" style="margin-top:14px" data-a="unfit">Disconnect Fitbit</button>' : ''}</section>`;
+  <section><p class="soft">${S.fit.dev ? `Connected to ${esc(S.fit.dev)}. ` : ''}Strain and workout effort are Plateful's own 0 to 10 scores. They add up the minutes your heart rate was raised, with harder zones counting more. They aren't medical advice.</p>${S.fit.at && (live() || kept()) ? '<button class="alt wide" style="margin-top:14px" data-a="unfit">Disconnect Fitbit</button>' : ''}</section>`;
 }
 const signIn = () => !S.fit.at || (HELPER && !kept()) ? push(waitSheet) : S.fit.way === 'page' ? pageSignIn() : popupSignIn();
 const FA = {
@@ -233,6 +249,7 @@ const FA = {
   async unfit() { const k = kept(); setKeep(null); dropTok(); fitMsg = ''; render(); toast('Disconnected. Your history stays here.'); if (k) helper('/stop', { keep: k }).catch(() => {}); },
   gPopup() { popupSignIn(); }, gPage() { pageSignIn(); },
   fwk(v) { fwk = Math.max(0, fwk + +v); render(); }, fday(v) { cur = v; view = 'ftoday'; render(); scrollTo(0, 0); },
+  fwo(v) { push(workSheet(v)); },
   fmore() { fAll = true; const y = scrollY; render(); scrollTo(0, y); }, fspan(v) { fspan = v; const y = scrollY; render(); scrollTo(0, y); }
 };
 // refresh on opening while the hour-long sign-in is still good
@@ -241,13 +258,14 @@ let side = 'food';
 function fitBoot() {
   try { side = localStorage.getItem('plateful.side') === 'fit' ? 'fit' : 'food'; tok = JSON.parse(localStorage.getItem(TOK)); if (!live()) dropTok(); } catch (e) {}
   if (PREVIEW && !S.fit.at && !Object.keys(S.fit.days).length) fitSample();
+  if (PREVIEW && S.sample && S.fit.w.some(w => !w.z)) { S.fit.w = []; fitSample(); }
   if (PREVIEW && S.sample && !Object.keys(S.fit.hr).length) sampleHeart();
   if (side === 'fit') view = 'ftoday'; render();
   if (PREVIEW) return;
   pageReturn().then(ok => { if (ok || fitMsg) { side = 'fit'; view = 'ftoday'; render(); } if (ok) return fitSync(); if (!live() && !kept() && (side === 'fit' || S.fit.at)) loadGoogle().catch(() => {}); fitAuto(); });
 }
 function fitSample() {
-  for (let i = 0; i < 60; i++) { const k = shift(today(), -i), wv = [.2, -.15, .35, 0, .1, -.4, .25][(i * 3) % 7], s = i ? Math.round(11200 * (1 + wv) + i * 137 % 900) : 8432, hard = i % 3 === 1; S.fit.days[k] = { s, mm: s * 640, cal: 1750 + Math.round(s * .045), act: Math.round(s * .04), zm: hard ? 64 : 18 + i % 9, z: hard ? [60, 30, 15, 1] : [40, 18 + i % 9, 0, 0] }; S.fit.rhr[k] = 62 + [0, 1, -1, 2, 0][i % 5] + Math.round(i / 30); if (hard) S.fit.w.push({ k, t: k + (i % 2 ? 'T17:30' : 'T09:10'), n: i % 2 ? 'Ballet' : 'Walking', min: i % 2 ? 60 : 42, kcal: i % 2 ? 290 : 210, hr: i % 2 ? 118 : 109, mm: i % 2 ? null : 3500000 }); S.health[k] = { steps: s, burned: S.fit.days[k].act }; }
+  for (let i = 0; i < 60; i++) { const k = shift(today(), -i), wv = [.2, -.15, .35, 0, .1, -.4, .25][(i * 3) % 7], s = i ? Math.round(11200 * (1 + wv) + i * 137 % 900) : 8432, hard = i % 3 === 1; S.fit.days[k] = { s, mm: s * 640, cal: 1750 + Math.round(s * .045), act: Math.round(s * .04), zm: hard ? 64 : 18 + i % 9, z: hard ? [60, 30, 15, 1] : [40, 18 + i % 9, 0, 0] }; S.fit.rhr[k] = 62 + [0, 1, -1, 2, 0][i % 5] + Math.round(i / 30); if (hard) S.fit.w.push({ k, t: k + (i % 2 ? 'T17:30' : 'T09:10'), n: i % 2 ? 'Ballet' : 'Walking', min: i % 2 ? 60 : 42, kcal: i % 2 ? 290 : 210, hr: i % 2 ? 118 : 109, mm: i % 2 ? null : 3500000, z: i % 2 ? [14, 30 - i % 5, 14 + i % 4, i % 3] : [20, 18 + i % 4, i % 3, 0] }); S.health[k] = { steps: s, burned: S.fit.days[k].act }; }
 }
 function sampleHeart() {
   const n = new Date(), stop = n.getHours() * 60 + n.getMinutes();
