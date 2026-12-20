@@ -151,7 +151,33 @@ function ideas() {
   const l = IDEAS[new Date().getHours() >= 19 ? 'night' : 'day'], o = day(cur).getDate();
   return `<section><div class="card"><div class="row"><h2 class="x">A little over today</h2><button class="alt" style="background:var(--bg)" data-a="hush">Hide</button></div><p style="margin:8px 0">That happens, and one day won't undo your progress. If you feel like moving, try one of these:</p><ul style="margin:0;padding-left:20px">${[0, 1, 2].map(i => `<li>${l[(o + i) % l.length]}</li>`).join('')}</ul><p class="soft" style="margin-top:8px">No need to make up for it. Tomorrow starts fresh.</p></div></section>`;
 }
-const amount = e => `${r1(e.qty)} × ${e.sv.l}`;
+/* Kitchen measures. A cup weighs something different for every food, so it's worked out from a serving that names a volume
+   ("2 tbsp (32 g)"). Plain staples that don't have one use a typical weight per cup, marked "about". */
+const CUP = 236.588, VOL = { tsp: CUP / 48, tbsp: CUP / 16, cup: CUP, 'fl oz': CUP / 8, ml: 1 }, WT = { g: 1, oz: 28.3495, lb: 453.592 };
+const FR = [[1 / 4, '¼'], [1 / 3, '⅓'], [1 / 2, '½'], [2 / 3, '⅔'], [3 / 4, '¾']], FRX = { '⅛': .125, '⅜': .375, '⅝': .625, '⅞': .875 };
+const frac = t => { t = t.trim(); const u = t.slice(-1), f = FR.find(x => x[1] === u)?.[0] ?? FRX[u]; if (f) return (+t.slice(0, -1) || 0) + f; return t.split(/\s+/).reduce((a, x) => { const [n, d] = x.split('/'); return a + (d ? n / d : +n); }, 0); };
+const NUMB = String.raw`((?:\d+\s+)?\d+\/\d+|\d*\s?[¼⅓½⅔¾⅛⅜⅝⅞]|\d*\.?\d+)\s*-?\s*`;
+const VRE = RegExp(NUMB + String.raw`(cups?|tbsps?|tbs|tablespoons?|tsps?|teaspoons?|fl\.?\s?oz|fluid ounces?|ml|milliliters?)\b(?!\s*eq)`, 'i'), WRE = RegExp(NUMB + String.raw`(g|grams?|oz|ounces?|lbs?|pounds?)\b`, 'i');
+const volOf = l => { const m = String(l).match(VRE); if (!m) return 0; const u = m[2].toLowerCase(); return frac(m[1]) * VOL[/^c/.test(u) ? 'cup' : /^(tb|ta)/.test(u) ? 'tbsp' : /^t/.test(u) ? 'tsp' : /^f/.test(u) ? 'fl oz' : 'ml']; };
+const wtOf = l => { const m = String(l).match(WRE); if (!m) return 0; const u = m[2].toLowerCase(); return frac(m[1]) * WT[/^g/.test(u) ? 'g' : /^o/.test(u) ? 'oz' : 'lb']; };
+const PERCUP = [[/\b(peanut|almond|cashew) butter\b/, 258], [/\b(soy|almond|oat|coconut|butter)? ?milk\b|\bkefir\b|\bhalf and half\b/, 244], [/\b(juice|coffee|tea|water|broth|stock|cola|soda|beer|wine|lemonade)\b/, 240], [/\bsour cream\b/, 230], [/\bcream cheese\b/, 232], [/\b(heavy|whipping) cream\b/, 238], [/\bcottage cheese\b/, 226], [/\bricotta\b/, 246], [/\byogh?urt\b/, 245], [/\bparmesan\b/, 100], [/\b(cheddar|mozzarella|monterey|colby|swiss|shredded)\b.*\bcheese\b|\bcheese\b.*\b(cheddar|mozzarella|monterey|colby|shredded)\b|\bmozzarella\b/, 113], [/^oil\b|\boil$/, 218], [/^((un)?salted |whipped )?butter\b(?! (lettuce|beans?))|\bbutter$|\bghee\b|\bmargarine\b/, 227], [/\bbrown sugar\b|\bsugars?, brown\b/, 220], [/\b(powdered|confectioner)/, 120], [/^(cane |white |granulated |raw )?sugars?\b(?! (snap|free))/, 200], [/^(\w+ ){0,3}flour\b/, 125], [/^(\w+ ){0,2}honey$/, 339], [/\bmaple syrup\b|\bsyrup\b/, 315], [/\bmayonnaise\b|\bmayo\b/, 220], [/\bketchup\b/, 272], [/\bmustard\b/, 249], [/\bsoy sauce\b/, 255], [/\bdressing\b/, 240], [/\bsalsa\b/, 256], [/\bhummus\b/, 240], [/\bguacamole\b/, 230], [/\b(jam|jelly|preserves)\b/, 320], [/\bcocoa\b/, 86], [/\brice\b.*\b(dry|uncooked|raw)\b/, 185], [/\brice\b.*\bcooked\b/, 160], [/\bquinoa\b.*\bcooked\b/, 185], [/\blentils?\b.*\bcooked\b/, 198], [/\b(beans|chickpeas)\b.*\bcooked\b/, 170], [/^(rolled |old fashioned )?oats\b/, 81], [/\balmonds\b/, 143], [/\bwalnuts\b/, 117], [/\braisins\b/, 145], [/\bchia\b/, 160], [/\bice cream\b/, 132]];
+const NOCUP = /\b(bars?|cookies?|cakes?|cupcakes?|breads?|sandwich|wrap|crackers?|chips?|candy|cereal|pretzels?|cups?|waffles?|pancakes?|muffins?|toast|bagels?|buns?|pizza|chocolate|fries|popcorn|powder|mix|whey|protein|sticks?|slices?|sliced|string|steak|beef|chicken|salmon|shrimp|tuna|turkey|pork|fish|baked|fried|spray|substitute|tortillas?|lettuce|in|ground|instant|bags?|condensed|evaporated|latte|cappuccino|mocha|frappuccino|crust|dough|rolls?|ham|nuts?|snacks?|bites)\b/;
+const perCup = f => { const n = plain(f.name); if (NOCUP.test(n)) return 0; const h = PERCUP.find(([re]) => re.test(n)); return h ? h[1] : 0; };
+function measures(f) {
+  if (f.quick || f.items || f.brand === 'Recipe') return [];
+  const out = [], v = f.sv.find(s => volOf(s.l) && !(/\bcups\b/i.test(f.name) && /cup/i.test(s.l))), n = plain(f.name + ' ' + f.sv.map(s => s.l).join(' ')), typical = f.nog ? 0 : perCup(f) / CUP;
+  let d = v ? v.g / volOf(v.l) : 0, about = 0; // grams in a milliliter
+  if (!f.nog && (d < .03 || d > 1.7 || (typical && Math.abs(d / typical - 1) > .3))) d = 0; // "1 cup" can mean a small tub
+  if (!d && typical) { d = typical; about = 1; }
+  if (d) for (const u of /\b(milk|juice|coffee|tea|water|broth|stock|soup|cola|soda|beer|wine|drink|shake|smoothie|latte|cream|creamer|oil|syrup|sauce|lemonade|fl oz|ml)\b/.test(n) ? ['tsp', 'tbsp', 'cup', 'fl oz', 'ml'] : ['tsp', 'tbsp', 'cup']) out.push({ l: u, g: d * VOL[u], u: 1, about });
+  const ws = f.nog && f.sv.find(s => wtOf(s.l)), w = f.nog ? (ws ? ws.g / wtOf(ws.l) : 0) : 1;
+  if (w) for (const u in WT) out.push({ l: u, g: w * WT[u], u: 1 });
+  return out;
+}
+const allSv = f => [...f.sv, ...measures(f)];
+const isUnit = sv => sv.u || sv.l === 'g';
+const qtyText = q => { const w = Math.floor(q + 1e-6), f = FR.find(x => Math.abs(q - w - x[0]) < .006); return f ? (w || '') + f[1] : r1(q) || +q.toFixed(2); };
+const amount = e => isUnit(e.sv) ? `${qtyText(e.qty)} ${e.sv.l}${e.sv.l === 'cup' && e.qty > 1 ? 's' : ''}` : `${qtyText(e.qty)} × ${e.sv.l}`;
 const foodRow = (f, a, extra = '') => `<div class="${extra ? 'swipe' : ''}" data-id="${esc(f.id)}"><div class="row"><button class="item x" data-a="${a}" data-v="${esc(f.id)}">${badge(score(f))}<span class="x"><span class="nm">${esc(f.name)}</span><span class="soft">${f.brand ? esc(f.brand) + ', ' : ''}${esc(f.sv[0].l)}</span></span><span class="k">${r0(pts() ? toPts(f, scale(f.n, f.sv[0].g).k) : scale(f.n, f.sv[0].g).k)}</span></button>${extra}</div></div>`;
 function vFoods() {
   const rec = S.foods.filter(f => f.items), fav = S.foods.filter(f => f.fav && !f.items), own = S.foods.filter(f => !f.fav && !f.items);
@@ -462,20 +488,26 @@ function parseLabel(t) {
 let P = null;
 function portion(food, entry) {
   const last = entry || recents().find(e => e.food.id === food.id);
-  const sv = food.sv.concat(food.nog || food.sv.some(s => s.g === 1) ? [] : [{ l: 'g', g: 1 }]);
+  const sv = allSv(food); if (last && !sv.some(s => s.l === last.sv.l)) sv.push(last.sv);
   P = { food, sv, i: Math.max(0, last ? sv.findIndex(s => s.l === last.sv.l) : 0), qty: last?.qty || 1, edit: entry, meal: entry?.meal || meal, days: [] };
   push(portionSheet);
 }
+const QC = [.25, 1 / 3, .5, 2 / 3, .75, 1, 1.5, 2];
+function svOpts() {
+  const o = (s, i) => `<option value="${i}" ${i === P.i ? 'selected' : ''}>${esc(s.l)}${s.u && VOL[s.l] && !P.food.nog ? ` (${s.about ? 'about ' : ''}${r1(s.g)} g)` : ''}</option>`, all = P.sv.map((s, i) => [s, i]), g = (n, l) => l.length ? `<optgroup label="${n}">${l.map(x => o(...x)).join('')}</optgroup>` : '';
+  return g('Servings', all.filter(([s]) => !isUnit(s))) + g('Spoons and cups', all.filter(([s]) => isUnit(s) && VOL[s.l])) + g('Weight', all.filter(([s]) => isUnit(s) && !VOL[s.l]));
+}
+function quickAmounts() { const el = $('.qchips'); if (!el) return; const l = P.sv[P.i].l; el.innerHTML = l === 'g' || l === 'ml' ? '' : QC.map(q => `<button type="button" data-a="qty" data-v="${q}" aria-pressed="${Math.abs(q - P.qty) < .006}">${qtyText(q)}</button>`).join(''); }
 function portionSheet() {
   const f = P.food, star = S.foods.some(x => x.id === f.id && x.fav);
   return { title: f.name, after: portionSum, body: `<div class="row"><span class="soft x">${esc(f.brand)}</span>${f.quick ? '' : `<button class="alt" data-a="star" aria-pressed="${star}">${star ? '★ Favorite' : '☆ Favorite'}</button>`}</div><div id="psum" style="margin:12px 0"></div>
-  <div class="two"><label>How many<input id="p-qty" type="number" inputmode="decimal" step="any" min="0" value="${r1(P.qty) === P.qty ? P.qty : +P.qty.toFixed(3)}"></label><label>Serving<select id="p-sv">${P.sv.map((s, i) => `<option value="${i}" ${i === P.i ? 'selected' : ''}>${esc(s.l)}</option>`).join('')}</select></label></div>
+  <div class="two"><label>How many<input id="p-qty" type="number" inputmode="decimal" step="any" min="0" value="${r1(P.qty) === P.qty ? P.qty : +P.qty.toFixed(3)}"></label><label>Measure<select id="p-sv">${svOpts()}</select></label></div><div class="qchips" role="group" aria-label="Quick amounts"></div>
   ${pick ? '' : `<label style="margin-top:12px">Meal<select id="p-meal">${MEALS.map(([m, n]) => `<option value="${m}" ${m === P.meal ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`}
   ${pick ? '' : `<p class="soft" style="margin:14px 0 6px">${P.edit ? 'Copy to more days' : 'Also add to'}</p><div class="days">${Array.from({ length: 6 }, (_, i) => shift(cur, i + 1)).map(k => `<button class="alt" data-a="pday" data-v="${k}" aria-pressed="false" aria-label="${day(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}">${day(k).toLocaleDateString(undefined, { weekday: 'short' })}<br><b>${day(k).getDate()}</b></button>`).join('')}</div>`}
   <button class="go wide" style="margin-top:16px" data-a="log">${P.edit ? 'Save changes' : pick ? 'Add ingredient' : 'Add to log'}</button>${P.edit ? '<button class="alt wide" style="margin-top:10px" data-a="unlog">Remove from log</button>' : ''}` };
 }
 function portionSum() {
-  const el = $('#psum'); if (!el) return; const n = scale(P.food.n, (P.qty || 0) * P.sv[P.i].g), g = v => v == null ? '–' : r1(v) + ' g';
+  const el = $('#psum'); if (!el) return; quickAmounts(); const n = scale(P.food.n, (P.qty || 0) * P.sv[P.i].g), g = v => v == null ? '–' : r1(v) + ' g';
   el.innerHTML = `<div class="row"><div class="x">${pts() ? `<b class="big">${r0(toPts(P.food, n.k))}</b> ${unit(toPts(P.food, n.k))}, ${r0(n.k)} calories` : `<b class="big">${r0(n.k)}</b> calories`}</div>${badge(score(P.food))}</div><p class="soft" style="margin-top:6px">Protein ${g(n.p)}, carbs ${g(n.c)}, fat ${g(n.f)}, fiber ${g(n.fib)}</p>`;
 }
 function put(food, sv, qty, m, days = [cur]) {
@@ -490,8 +522,8 @@ let F = null;
 function foodForm(f = {}) { F = { ...f }; push(foodSheet); }
 function foodSheet() {
   const i = (k, l, x = '') => `<label>${l}<input data-f="${k}" id="f-${k}" type="number" inputmode="decimal" step="any" min="0" value="${F[k] ?? ''}" ${x}></label>`;
-  return { title: F.id ? 'Edit food' : 'New food', body: `<form id="fform" class="stackv"><label>Name<input id="f-name" data-f="name" value="${esc(F.name)}" required></label><div class="two"><label>Serving<input id="f-sl" data-f="sl" value="${esc(F.sl)}" placeholder="1 bar"></label>${i('sg', 'Serving weight, g')}</div>
-  <p class="soft">Enter the numbers for one serving, as printed on the label.</p><div class="two">${i('k', 'Calories', 'required')}${i('p', 'Protein, g')}${i('c', 'Total carbs, g')}${i('f', 'Total fat, g')}${i('sat', 'Saturated fat, g')}${i('fib', 'Fiber, g')}${i('sug', 'Total sugars, g')}${i('add', 'Added sugars, g')}${i('na', 'Sodium, mg')}</div>
+  return { title: F.id ? 'Edit food' : 'New food', body: `<form id="fform" class="stackv"><label>Name<input id="f-name" data-f="name" value="${esc(F.name)}" required></label><div class="two"><label>Serving<input id="f-sl" data-f="sl" value="${esc(F.sl)}" placeholder="1 bar or 2 tbsp"></label>${i('sg', 'Serving weight, g')}</div>
+  <p class="soft">Enter the numbers for one serving, as printed on the label. If the serving names cups or spoons, such as 1/2 cup, you can log it in any of them later.</p><div class="two">${i('k', 'Calories', 'required')}${i('p', 'Protein, g')}${i('c', 'Total carbs, g')}${i('f', 'Total fat, g')}${i('sat', 'Saturated fat, g')}${i('fib', 'Fiber, g')}${i('sug', 'Total sugars, g')}${i('add', 'Added sugars, g')}${i('na', 'Sodium, mg')}</div>
   <button class="go">Save food</button>${F.id ? '<button type="button" class="alt" data-a="delFood">Delete food</button>' : ''}</form>` };
 }
 function saveFood() {
@@ -609,7 +641,7 @@ const A = {
   tab(v) { view = v; render(); scrollTo(0, 0); }, day(v) { cur = shift(cur, +v); render(); }, mode(v) { S.set.mode = v; save(); render(); $(`.seg [data-v=${v}]`)?.focus({ preventScroll: true }); }, goto(v) { cur = v; render(); }, scanNow() { A.add(); push(scanSheet); }, back,
   add(v) { if (side === 'fit') { side = 'food'; view = 'today'; render(); } if (view !== 'today') cur = today(); meal = v || mealNow(); q = ''; pick = null; stack = []; push(addSheet); },
   open(v) { const f = byId(v); if (f) { if (!stack.length) { cur = today(); meal = mealNow(); } portion(f); } },
-  fast(v) { const f = byId(v), l = recents().find(e => e.food.id === v), sv = l && f.sv.find(s => s.l === l.sv.l), s = sv || f.sv[0], n = sv ? l.qty : 1; if (pick) { const cb = pick; pick = null; cb({ food: strip(f), sv: s, qty: n }); stack.pop(); return draw(); } put(f, s, n, meal); results(); },
+  fast(v) { const f = byId(v), l = recents().find(e => e.food.id === v), sv = l && allSv(f).find(s => s.l === l.sv.l), s = sv || f.sv[0], n = sv ? l.qty : 1; if (pick) { const cb = pick; pick = null; cb({ food: strip(f), sv: s, qty: n }); stack.pop(); return draw(); } put(f, s, n, meal); results(); },
   edit(v) { const e = entries(cur).find(x => x.id === v); if (e) { stack = []; portion(e.food, e); } },
   log() {
     if (!(P.qty > 0)) return toast('Enter an amount above zero.');
@@ -618,6 +650,7 @@ const A = {
     if (pick) { const cb = pick; pick = null; cb({ food: strip(P.food), sv, qty: P.qty }); while (stack.length && stack.at(-1) !== recipeSheet) stack.pop(); return draw(); }
     put(P.food, sv, P.qty, P.meal, [cur, ...P.days]); view = 'today'; done();
   },
+  qty(v) { P.qty = +v; $('#p-qty').value = +P.qty.toFixed(3); portionSum(); },
   pday(v, b) { const on = P.days.includes(v); P.days = on ? P.days.filter(k => k !== v) : [...P.days, v]; b.setAttribute('aria-pressed', !on); },
   more() { $('#toast').hidden = true; more?.(); }, hzPick() { $('#hzFile').click(); }, hzMore() { hzAll = true; const y = scrollY; render(); scrollTo(0, y); },
   hzFind(v) { const f = S.hz.foods[+v]; A.add(); q = f.name.replace(/[^\w\s'&%./-]/g, ' ').replace(/\s+/g, ' ').trim(); draw(); },
@@ -708,7 +741,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const t = e.target, v = t.value;
   if (t.id === 'a-meal') meal = v; if (t.id === 'p-meal') P.meal = v;
-  if (t.id === 'p-sv') { const was = P.sv[P.i].g; P.i = +v; const now = P.sv[P.i].g; if (now === 1) P.qty = Math.round(P.qty * was); else if (was === 1) P.qty = 1; $('#p-qty').value = P.qty; portionSum(); }
+  if (t.id === 'p-sv') { const was = P.sv[P.i], fine = x => x.l === 'g' || x.l === 'ml'; P.i = +v; const now = P.sv[P.i]; if (fine(now)) P.qty = Math.round(P.qty * was.g / now.g); else if (fine(was)) P.qty = 1; $('#p-qty').value = P.qty; portionSum(); }
   if (t.id === 's-target') { S.set.target = num(v) || null; $('#lowNote').hidden = !(S.set.target && S.set.target < 1200); save(); }
   if (t.id === 's-first') { S.set.first = +v; save(); } if (t.id === 's-mode') { S.set.mode = v; save(); } if (t.id === 's-week') { S.set.week = num(v) || 0; save(); } if (t.id === 's-tips') { S.set.tips = +v; save(); } if (t.id === 's-streak') { S.set.streak = +v; save(); }
   if (t.id === 's-carry') { S.set.carry = num(v) ? { n: Math.round(num(v)), from: today() } : null; save(); } if (t.dataset.goal) { S.set.goal[t.dataset.goal] = num(v) || 0; save(); }
