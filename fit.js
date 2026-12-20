@@ -7,35 +7,54 @@ const fd = k => S.fit.days[k] || {}, some = v => v != null;
 const mi = () => S.set.unit !== 'kg', toDist = mm => mm / (mi() ? 1609344 : 1e6), distUnit = () => mi() ? 'miles' : 'km', dist = mm => toDist(mm).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const short = n => n < 1000 ? r0(n) : (n / 1000).toFixed(1).replace('.0', '') + 'k';
 
-/* ---------- Google sign-in: a one-hour, read-only token ---------- */
-const TOK = 'plateful.google';
+/* ---------- Google sign-in: one-hour, read-only tokens ---------- */
+// With the helper (helper/worker.js) the phone also holds a locked key that fetches new tokens by itself.
+const HELPER = '';
+const TOK = 'plateful.google', KEEP = 'plateful.keep';
+const kept = () => { try { return HELPER ? localStorage.getItem(KEEP) : null; } catch (e) { return null; } };
+const setKeep = v => { try { v ? localStorage.setItem(KEEP, v) : localStorage.removeItem(KEEP); } catch (e) {} };
+async function helper(path, body) { const r = await fetch(HELPER + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), j = await r.json(); if (!r.ok) throw Error(j.error || 'helper'); return j; }
+async function trade(code, redirect, verifier, way) { const j = await helper('/start', { code, redirect, verifier }); setTok(j.token, +j.secs || 3600, way); if (j.keep) setKeep(j.keep); }
+// true when there's a usable token, fetching a new one if the helper can
+async function ready() {
+  if (live()) return true; const k = kept(); if (!k) return false;
+  try { const j = await helper('/refresh', { keep: k }); setTok(j.token, +j.secs || 3600, S.fit.way); return true; }
+  catch (e) { if (e.message === 'invalid_grant') { setKeep(null); return false; } throw Error("Couldn't reach the sign-in helper. Check the connection and try again."); }
+}
 let tok = null, busy = false, fitMsg = '';
 const live = () => tok && tok.until > Date.now() + 60000;
 function setTok(t, secs, way) { tok = { t, until: Date.now() + secs * 1000 }; S.fit.way = way; try { localStorage.setItem(TOK, JSON.stringify(tok)); } catch (e) {} save(); }
 function dropTok() { tok = null; try { localStorage.removeItem(TOK); } catch (e) {} }
 const loadGoogle = () => lib('https://accounts.google.com/gsi/client');
 let signMsg = '';
-const waitSheet = () => ({ title: 'Connect Fitbit', body: `${signMsg ? `<p class="card" style="margin-bottom:14px">${esc(signMsg)}</p>` : ''}<p>Sign in with the Google account your Fitbit uses, and check every box it offers. Plateful can only read your activity, never change it.</p><p class="soft" style="margin:12px 0">The numbers go from Google to this phone and stay here.</p><button class="go wide" data-a="gPopup">Sign in with Google</button><p class="soft" style="margin:22px 0 8px">Signed in, but nothing happened here?</p><button class="alt wide" data-a="gPage">Sign in another way</button>` });
+const waitSheet = () => ({ title: 'Connect Fitbit', body: `${signMsg ? `<p class="card" style="margin-bottom:14px">${esc(signMsg)}</p>` : ''}<p>Sign in with the Google account your Fitbit uses, and check every box it offers. Plateful can only read your activity, never change it.</p><p class="soft" style="margin:12px 0">The numbers go from Google to this phone and stay here.</p><button class="go wide" data-a="${S.fit.way === 'page' ? 'gPage' : 'gPopup'}">Sign in with Google</button><p class="soft" style="margin:22px 0 8px">Signed in, but nothing happened here?</p><button class="alt wide" data-a="${S.fit.way === 'page' ? 'gPopup' : 'gPage'}">Sign in another way</button>` });
+const popupTrouble = x => { signMsg = (x.type === 'popup_failed_to_open' ? 'The sign-in window was blocked. Use "Sign in another way".' : x.type === 'popup_closed' ? 'The sign-in window was closed.' : 'Sign-in failed. Try again.'); stack = []; push(waitSheet); signMsg = ''; };
 async function popupSignIn() {
   try { await loadGoogle(); } catch (e) { return toast("Google's sign-in didn't load. Check the connection."); }
+  if (HELPER) return google.accounts.oauth2.initCodeClient({ client_id: GH.id, scope: GH.scope, ux_mode: 'popup',
+    callback: async r => { if (r.error) return toast('Google said: ' + (r.error_description || r.error)); try { await trade(r.code, 'postmessage', undefined, 'popup'); done(); fitSync(); } catch (e) { toast("Sign-in didn't finish. Try again."); } },
+    error_callback: popupTrouble }).requestCode();
   google.accounts.oauth2.initTokenClient({ client_id: GH.id, scope: GH.scope,
     callback: r => { if (r.error) return toast('Google said: ' + (r.error_description || r.error)); setTok(r.access_token, +r.expires_in || 3600, 'popup'); done(); fitSync(); },
-    error_callback: x => { signMsg = (x.type === 'popup_failed_to_open' ? 'The sign-in window was blocked. Use "Sign in another way".' : x.type === 'popup_closed' ? 'The sign-in window was closed.' : 'Sign-in failed. Try again.'); stack = []; push(waitSheet); signMsg = ''; }
+    error_callback: popupTrouble
   }).requestAccessToken({ prompt: '' });
 }
 // whole-page sign-in, for when a pop-up can't report back to a Home Screen app
 const homeUrl = () => new URL('./', location.href).href;
-function pageSignIn() {
-  const state = uid() + uid(); try { localStorage.setItem(TOK + '.state', state); } catch (e) {}
-  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: GH.id, redirect_uri: homeUrl(), response_type: 'token', scope: GH.scope, state });
+async function pageSignIn() {
+  const state = uid() + uid(), raw = crypto.getRandomValues(new Uint8Array(48)), url = a => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''), verifier = url(raw);
+  try { localStorage.setItem(TOK + '.state', JSON.stringify({ state, verifier })); } catch (e) {}
+  const extra = HELPER ? { response_type: 'code', access_type: 'offline', prompt: 'consent', code_challenge_method: 'S256', code_challenge: url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))) } : { response_type: 'token' };
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: GH.id, redirect_uri: homeUrl(), scope: GH.scope, state, ...extra });
 }
-function pageReturn() {
-  if (!/access_token=|error=/.test(location.hash)) return false;
-  const p = new URLSearchParams(location.hash.slice(1)); let want = null; try { want = localStorage.getItem(TOK + '.state'); localStorage.removeItem(TOK + '.state'); } catch (e) {}
+async function pageReturn() {
+  const p = new URLSearchParams(/access_token=|error=/.test(location.hash) ? location.hash.slice(1) : location.search); if (!p.get('state') || !(p.get('code') || p.get('access_token') || p.get('error'))) return false;
+  let want = {}; try { want = JSON.parse(localStorage.getItem(TOK + '.state')) || {}; localStorage.removeItem(TOK + '.state'); } catch (e) {}
   history.replaceState(null, '', location.pathname);
-  if (!want || p.get('state') !== want) return false;
-  side = 'fit'; if (p.get('access_token')) { setTok(p.get('access_token'), +p.get('expires_in') || 3600, 'page'); return true; }
-  fitMsg = 'Google sign-in was cancelled.'; return false;
+  if (!want.state || p.get('state') !== want.state) return false;
+  if (p.get('error')) { fitMsg = 'Google sign-in was cancelled.'; return false; }
+  if (p.get('access_token')) { setTok(p.get('access_token'), +p.get('expires_in') || 3600, 'page'); return true; }
+  try { await trade(p.get('code'), homeUrl(), want.verifier, 'page'); return true; } catch (e) { fitMsg = "Sign-in didn't finish. Try again."; return false; }
 }
 
 /* ---------- reading from Google ---------- */
@@ -60,8 +79,9 @@ const secs = v => parseFloat(v) || 0, int = v => v == null || !isFinite(v) ? nul
 const ZN = ['LIGHT', 'MODERATE', 'VIGOROUS', 'PEAK'];
 async function fitSync(quiet) {
   if (PREVIEW) return toast('Fitbit updates work in the installed app.');
-  if (busy) return; if (!live()) return quiet ? null : A.fsync();
-  busy = true; fitMsg = ''; if (!stack.length) render();
+  if (busy) return; busy = true; fitMsg = ''; if (!stack.length) render();
+  let on = false; try { on = await ready(); } catch (e) { fitMsg = e.message; }
+  if (!on) { busy = false; if (!stack.length) render(); if (!quiet) fitMsg ? toast(fitMsg) : signIn(); return; }
   const F0 = S.fit, now = today(), from = F0.at ? [shift(key(new Date(F0.at)), -3), shift(now, -89)].sort()[1] : shift(now, -89), bad = [];
   const put1 = (k, o) => { F0.days[k] = { ...F0.days[k], ...o }; };
   const jobs = [
@@ -204,24 +224,27 @@ function fTrends() {
   <section><h2>Steps, last 30 days</h2><div class="bars" style="gap:2px">${D.map(k => `<div style="height:${(fd(k).s || 0) / mx * 100}%;background:var(--l)" title="${sd(k)}: ${r0(fd(k).s)}"></div>`).join('')}${m30 ? `<hr style="bottom:${m30 / mx * 100}%">` : ''}</div><div class="row soft" style="justify-content:space-between"><span>${sd(D[0])}</span><span>${m30 ? 'Dashed line: average' : ''}</span><span>Today</span></div></section>
   <section><h2>Daily averages</h2><div class="seg plain" role="group">${[['week', 'By week'], ['month', 'By month']].map(([v, n]) => `<button data-a="fspan" data-v="${v}" aria-pressed="${fspan === v}">${n}</button>`).join('')}</div>${rows ? `<div class="avg soft"><span></span><span>Steps</span><span>Burned</span></div>${rows}` : '<p class="soft">Nothing yet.</p>'}</section>
   <section><h2>Resting heart rate</h2>${chart}</section>
-  <section><p class="soft">${S.fit.dev ? `Connected to ${esc(S.fit.dev)}. ` : ''}Strain is Plateful's own 0 to 10 score. It adds up the minutes your heart rate was raised, with harder zones counting more. It isn't medical advice.</p></section>`;
+  <section><p class="soft">${S.fit.dev ? `Connected to ${esc(S.fit.dev)}. ` : ''}Strain is Plateful's own 0 to 10 score. It adds up the minutes your heart rate was raised, with harder zones counting more. It isn't medical advice.</p>${S.fit.at && (live() || kept()) ? '<button class="alt wide" style="margin-top:14px" data-a="unfit">Disconnect Fitbit</button>' : ''}</section>`;
 }
+const signIn = () => !S.fit.at || (HELPER && !kept()) ? push(waitSheet) : S.fit.way === 'page' ? pageSignIn() : popupSignIn();
 const FA = {
-  side(v) { side = v; view = v === 'fit' ? 'ftoday' : 'today'; try { localStorage.setItem('plateful.side', v); } catch (e) {} if (cur > today() && v === 'fit') cur = today(); if (v === 'fit' && !PREVIEW && !live()) loadGoogle().catch(() => {}); render(); scrollTo(0, 0); fitAuto(); },
-  fsync() { if (PREVIEW) return toast('Fitbit updates work in the installed app.'); if (live()) return fitSync(); if (!S.fit.at) return push(waitSheet); S.fit.way === 'page' ? pageSignIn() : popupSignIn(); },
+  side(v) { side = v; view = v === 'fit' ? 'ftoday' : 'today'; try { localStorage.setItem('plateful.side', v); } catch (e) {} if (cur > today() && v === 'fit') cur = today(); if (v === 'fit' && !PREVIEW && !live() && !kept()) loadGoogle().catch(() => {}); render(); scrollTo(0, 0); fitAuto(); },
+  fsync() { if (PREVIEW) return toast('Fitbit updates work in the installed app.'); if (live() || kept()) return fitSync(); signIn(); },
+  async unfit() { const k = kept(); setKeep(null); dropTok(); fitMsg = ''; render(); toast('Disconnected. Your history stays here.'); if (k) helper('/stop', { keep: k }).catch(() => {}); },
   gPopup() { popupSignIn(); }, gPage() { pageSignIn(); },
   fwk(v) { fwk = Math.max(0, fwk + +v); render(); }, fday(v) { cur = v; view = 'ftoday'; render(); scrollTo(0, 0); },
   fmore() { fAll = true; const y = scrollY; render(); scrollTo(0, y); }, fspan(v) { fspan = v; const y = scrollY; render(); scrollTo(0, y); }
 };
 // refresh on opening while the hour-long sign-in is still good
-function fitAuto() { if (!PREVIEW && live() && S.fit.at && Date.now() - S.fit.at > 6e5) fitSync(true); }
+function fitAuto() { if (!PREVIEW && (live() || kept()) && S.fit.at && Date.now() - S.fit.at > 6e5) fitSync(true); }
 let side = 'food';
 function fitBoot() {
   try { side = localStorage.getItem('plateful.side') === 'fit' ? 'fit' : 'food'; tok = JSON.parse(localStorage.getItem(TOK)); if (!live()) dropTok(); } catch (e) {}
   if (PREVIEW && !S.fit.at && !Object.keys(S.fit.days).length) fitSample();
   if (PREVIEW && S.sample && !Object.keys(S.fit.hr).length) sampleHeart();
-  const back = pageReturn(); if (side === 'fit') view = 'ftoday'; render();
-  if (back) fitSync(); else { if (!PREVIEW && !live() && (side === 'fit' || S.fit.at)) loadGoogle().catch(() => {}); fitAuto(); }
+  if (side === 'fit') view = 'ftoday'; render();
+  if (PREVIEW) return;
+  pageReturn().then(ok => { if (ok || fitMsg) { side = 'fit'; view = 'ftoday'; render(); } if (ok) return fitSync(); if (!live() && !kept() && (side === 'fit' || S.fit.at)) loadGoogle().catch(() => {}); fitAuto(); });
 }
 function fitSample() {
   for (let i = 0; i < 60; i++) { const k = shift(today(), -i), wv = [.2, -.15, .35, 0, .1, -.4, .25][(i * 3) % 7], s = i ? Math.round(11200 * (1 + wv) + i * 137 % 900) : 8432, hard = i % 3 === 1; S.fit.days[k] = { s, mm: s * 640, cal: 1750 + Math.round(s * .045), act: Math.round(s * .04), zm: hard ? 64 : 18 + i % 9, z: hard ? [60, 30, 15, 1] : [40, 18 + i % 9, 0, 0] }; S.fit.rhr[k] = 62 + [0, 1, -1, 2, 0][i % 5] + Math.round(i / 30); if (hard) S.fit.w.push({ k, t: k + (i % 2 ? 'T17:30' : 'T09:10'), n: i % 2 ? 'Ballet' : 'Walking', min: i % 2 ? 60 : 42, kcal: i % 2 ? 290 : 210, hr: i % 2 ? 118 : 109, mm: i % 2 ? null : 3500000 }); S.health[k] = { steps: s, burned: S.fit.days[k].act }; }
