@@ -1,0 +1,209 @@
+// Fitness side of Plateful: Fitbit data read straight from the Google Health API into this phone's storage.
+// Loaded before app.js and shares its helpers (S, day, shift, esc, toast...), so nothing here runs until fitBoot().
+const GH = { id: '274773811762-ascecuokalk8aeuj1mjm66hhih6ohosd.apps.googleusercontent.com', api: 'https://health.googleapis.com/v4/users/me/dataTypes/',
+  scope: ['activity_and_fitness', 'health_metrics_and_measurements'].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(' ') };
+const FITGOAL = { s: 10000, zm: 22, mm: 8046720, cal: 2000, ex: 3 };
+const blankFit = () => ({ days: {}, rhr: {}, w: [], at: 0, dev: '', goal: {}, way: '' });
+const fg = k => S.fit.goal[k] || FITGOAL[k], fd = k => S.fit.days[k] || {}, some = v => v != null;
+const mi = () => S.set.unit !== 'kg', toDist = mm => mm / (mi() ? 1609344 : 1e6), distUnit = () => mi() ? 'miles' : 'km', dist = mm => toDist(mm).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const short = n => n < 1000 ? r0(n) : (n / 1000).toFixed(1).replace('.0', '') + 'k';
+
+/* ---------- Google sign-in: a one-hour, read-only token ---------- */
+const TOK = 'plateful.google';
+let tok = null, busy = false, fitMsg = '';
+const live = () => tok && tok.until > Date.now() + 60000;
+function setTok(t, secs, way) { tok = { t, until: Date.now() + secs * 1000 }; S.fit.way = way; try { localStorage.setItem(TOK, JSON.stringify(tok)); } catch (e) {} save(); }
+function dropTok() { tok = null; try { localStorage.removeItem(TOK); } catch (e) {} }
+const loadGoogle = () => lib('https://accounts.google.com/gsi/client');
+let signMsg = '';
+const waitSheet = () => ({ title: 'Connect Fitbit', body: `${signMsg ? `<p class="card" style="margin-bottom:14px">${esc(signMsg)}</p>` : ''}<p>Sign in with the Google account your Fitbit uses, and check every box it offers. Plateful can only read your activity, never change it.</p><p class="soft" style="margin:12px 0">The numbers go from Google to this phone and stay here.</p><button class="go wide" data-a="gPopup">Sign in with Google</button><p class="soft" style="margin:22px 0 8px">Signed in, but nothing happened here?</p><button class="alt wide" data-a="gPage">Sign in another way</button>` });
+async function popupSignIn() {
+  try { await loadGoogle(); } catch (e) { return toast("Google's sign-in didn't load. Check the connection."); }
+  google.accounts.oauth2.initTokenClient({ client_id: GH.id, scope: GH.scope,
+    callback: r => { if (r.error) return toast('Google said: ' + (r.error_description || r.error)); setTok(r.access_token, +r.expires_in || 3600, 'popup'); done(); fitSync(); },
+    error_callback: x => { signMsg = (x.type === 'popup_failed_to_open' ? 'The sign-in window was blocked. Use "Sign in another way".' : x.type === 'popup_closed' ? 'The sign-in window was closed.' : 'Sign-in failed. Try again.'); stack = []; push(waitSheet); signMsg = ''; }
+  }).requestAccessToken({ prompt: '' });
+}
+// whole-page sign-in, for when a pop-up can't report back to a Home Screen app
+const homeUrl = () => new URL('./', location.href).href;
+function pageSignIn() {
+  const state = uid() + uid(); try { localStorage.setItem(TOK + '.state', state); } catch (e) {}
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: GH.id, redirect_uri: homeUrl(), response_type: 'token', scope: GH.scope, state });
+}
+function pageReturn() {
+  if (!/access_token=|error=/.test(location.hash)) return false;
+  const p = new URLSearchParams(location.hash.slice(1)); let want = null; try { want = localStorage.getItem(TOK + '.state'); localStorage.removeItem(TOK + '.state'); } catch (e) {}
+  history.replaceState(null, '', location.pathname);
+  if (!want || p.get('state') !== want) return false;
+  side = 'fit'; if (p.get('access_token')) { setTok(p.get('access_token'), +p.get('expires_in') || 3600, 'page'); return true; }
+  fitMsg = 'Google sign-in was cancelled.'; return false;
+}
+
+/* ---------- reading from Google ---------- */
+async function gh(path, body) {
+  let r; try { r = await fetch(GH.api + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + tok.t, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }); }
+  catch (e) { throw Error("Couldn't reach Google. Check the connection."); }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { dropTok(); throw Error('SIGNIN'); }
+  if (!r.ok) throw Error(/scope/i.test(j.error?.message || '') ? 'A permission box was left unchecked at sign-in.' : r.status === 429 ? 'Google is busy. Try again in a minute.' : `Google answered ${r.status}${j.error?.status ? ' ' + j.error.status : ''}.`);
+  return j;
+}
+const civil = k => { const d = day(k); return { date: { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() }, time: { hours: 0, minutes: 0, seconds: 0, nanos: 0 } }; };
+const fromCivil = c => c?.date?.year ? `${c.date.year}-${String(c.date.month).padStart(2, '0')}-${String(c.date.day).padStart(2, '0')}` : null;
+async function rollup(type, from, to, span, use) { // `to` is included
+  for (let a = from; a <= to; a = shift(a, span)) {
+    const end = shift(a, span) > to ? shift(to, 1) : shift(a, span); let page, n = 0;
+    do { const j = await gh(type + '/dataPoints:dailyRollUp', { range: { start: civil(a), end: civil(end) }, windowSizeDays: 1, ...(page ? { pageToken: page } : {}) }); for (const p of j.rollupDataPoints || []) { const k = fromCivil(p.civilStartTime); if (k && k <= to) use(k, p); } page = j.nextPageToken; } while (page && ++n < 20);
+  }
+}
+async function listAll(path, filter, size, use) { let page, n = 0; do { const j = await gh(path + '?' + new URLSearchParams({ filter, pageSize: size, ...(page ? { pageToken: page } : {}) })); for (const p of j.dataPoints || []) use(p); page = j.nextPageToken; } while (page && ++n < 40); }
+const secs = v => parseFloat(v) || 0, int = v => v == null || !isFinite(v) ? null : Math.round(+v);
+const ZN = ['LIGHT', 'MODERATE', 'VIGOROUS', 'PEAK'];
+async function fitSync(quiet) {
+  if (PREVIEW) return toast('Fitbit updates work in the installed app.');
+  if (busy) return; if (!live()) return quiet ? null : A.fsync();
+  busy = true; fitMsg = ''; if (!stack.length) render();
+  const F0 = S.fit, now = today(), from = F0.at ? [shift(key(new Date(F0.at)), -3), shift(now, -89)].sort()[1] : shift(now, -89), bad = [];
+  const put1 = (k, o) => { F0.days[k] = { ...F0.days[k], ...o }; };
+  const jobs = [
+    ['steps', () => rollup('steps', from, now, 90, (k, p) => some(int(p.steps?.countSum)) && put1(k, { s: int(p.steps.countSum) }))],
+    ['distance', () => rollup('distance', from, now, 90, (k, p) => some(int(p.distance?.millimetersSum)) && put1(k, { mm: int(p.distance.millimetersSum) }))],
+    ['active calories', () => rollup('active-energy-burned', from, now, 90, (k, p) => some(int(p.activeEnergyBurned?.kcalSum)) && put1(k, { act: int(p.activeEnergyBurned.kcalSum) }))],
+    ['calories burned', () => rollup('total-calories', from, now, 14, (k, p) => some(int(p.totalCalories?.kcalSum)) && put1(k, { cal: int(p.totalCalories.kcalSum) }))],
+    ['zone minutes', () => rollup('active-zone-minutes', from, now, 90, (k, p) => { const z = p.activeZoneMinutes; if (z) put1(k, { zm: (+z.sumInFatBurnHeartZone || 0) + (+z.sumInCardioHeartZone || 0) + (+z.sumInPeakHeartZone || 0) }); })],
+    ['heart rate zones', () => rollup('time-in-heart-rate-zone', from, now, 90, (k, p) => { const l = p.timeInHeartRateZone?.timeInHeartRateZones; if (l) put1(k, { z: ZN.map(n => Math.round(l.filter(x => x.heartRateZone === n).reduce((a, x) => a + secs(x.duration), 0) / 60)) }); })],
+    ['floors', () => rollup('floors', from, now, 90, (k, p) => int(p.floors?.countSum) && put1(k, { fl: int(p.floors.countSum) }))],
+    ['weight', () => rollup('weight', from, now, 90, (k, p) => { const g = p.weight?.weightGramsAvg; if (g > 0 && !S.weight[k]) S.weight[k] = r1(g / 1000 * (S.set.unit === 'kg' ? 1 : 2.20462)); })],
+    ['resting heart rate', () => listAll('daily-resting-heart-rate/dataPoints', `daily_resting_heart_rate.date >= "${from}"`, 100, p => { const d = p.dailyRestingHeartRate, k = fromCivil(d); if (k && +d.beatsPerMinute) F0.rhr[k] = Math.round(d.beatsPerMinute); F0.dev = bare(p.dataSource?.device?.displayName || F0.dev).slice(0, 40); })],
+    ['workouts', async () => { const got = []; await listAll('exercise/dataPoints:reconcile', `exercise.interval.civil_start_time >= "${from}"`, 25, p => { const x = fromExercise(p); if (x) got.push(x); }); F0.w = [...F0.w.filter(x => x.k < from), ...got].sort((a, b) => a.t < b.t ? 1 : -1); }]
+  ];
+  const res = await Promise.all(jobs.map(([n, f]) => f().then(() => null, e => ({ n, m: e.message }))));
+  busy = false; for (const r of res) if (r) bad.push(r);
+  const out = bad.find(b => b.m === 'SIGNIN');
+  if (S.fit !== F0) return render(); // a backup was restored meanwhile
+  if (bad.length < jobs.length) {
+    F0.at = bad.some(b => ['steps', 'active calories'].includes(b.n)) ? F0.at : Date.now();
+    // steps and active calories feed the food side
+    for (const k in F0.days) if (k >= from) { const d = F0.days[k], o = { ...(S.health[k] || {}) }; if (some(d.s)) o.steps = d.s; if (some(d.act)) o.burned = d.act; if (some(o.steps) || some(o.burned)) S.health[k] = o; }
+  }
+  fitMsg = out ? 'Google signed you out partway through. Tap Update to finish.' : bad.length === jobs.length ? bad[0].m : bad.length ? `Couldn't get ${bad.map(b => b.n).join(', ')}. ${bad[0].m}` : '';
+  save(); if (!stack.length) { const y = scrollY; render(); scrollTo(0, y); }
+  if (!quiet) toast(fitMsg || 'Updated from Fitbit');
+}
+function fromExercise(p) {
+  const e = p.exercise, i = e?.interval, k = fromCivil(i?.civilStartTime) || (i?.startTime && key(new Date(i.startTime))); if (!k) return null;
+  const m = e.metricsSummary || {}, min = Math.round((secs(e.activeDuration) || (new Date(i.endTime) - new Date(i.startTime)) / 1000 || 0) / 60), t = i.civilStartTime?.time, hm = t ? `${String(t.hours || 0).padStart(2, '0')}:${String(t.minutes || 0).padStart(2, '0')}` : new Date(i.startTime).toTimeString().slice(0, 5);
+  if (min < 1) return null;
+  return { k, t: `${k}T${hm}`, n: String(e.displayName || e.exerciseType || 'Workout').slice(0, 60), min, kcal: int(m.caloriesKcal), hr: int(m.averageHeartRateBeatsPerMinute), zm: int(m.activeZoneMinutes), mm: int(m.distanceMillimeters) };
+}
+
+/* ---------- numbers ---------- */
+// Strain, 0 to 10: minutes with the heart rate up, harder zones counting more, flattening toward the top.
+const load = k => { const d = fd(k); return d.z ? d.z[1] + 2 * d.z[2] + 3 * d.z[3] : d.zm ?? null; };
+const strain = k => { const l = load(k); return l == null ? null : 10 * (1 - Math.exp(-l / 70)); };
+const strainWord = s => s < 2 ? 'Light' : s < 5 ? 'Moderate' : s < 7.5 ? 'Hard' : 'Very hard';
+const worn = k => some(fd(k).s) && fd(k).s > 0;
+const avg = l => l.length ? l.reduce((a, b) => a + b, 0) / l.length : null, add = l => l.reduce((a, b) => a + (b || 0), 0);
+function balance() {
+  const t = today(), days = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => shift(t, -(a + i))).filter(worn), w = days(1, 7), b = days(8, 35);
+  if (w.length < 4 || b.length < 14) return { need: 1 };
+  const x = avg(w.map(k => load(k) || 0)), y = avg(b.map(k => load(k) || 0)), r = x / Math.max(y, 4);
+  return r > 1.3 ? { h: 'A lot more than usual', p: 'The last 7 days were well above your normal month. A lighter day would fit well.' } : r < .75 ? { h: 'Lighter than usual', p: 'The last 7 days were below your normal month. There\'s room for a bigger day if you feel like it.' } : { h: 'Right about your usual', p: 'The last 7 days match your normal month. Keep doing what you\'re doing.' };
+}
+const same = (a, b) => { const f = x => plain(x).split(' ')[0].replace(/(ing|s)$/, ''); return f(a) === f(b); };
+// Fitbit workouts plus ones added by hand, leaving out a hand entry the Fitbit also recorded
+const workouts = k => { const f = S.fit.w.filter(x => x.k === k); return [...f, ...(S.acts[k] || []).filter(a => !(a.worn && f.some(x => same(x.n, a.n)))).map(a => ({ k, n: a.n, min: a.min, kcal: a.k, hand: 1 }))]; };
+
+/* ---------- pieces ---------- */
+function ring(v, goal, color, size, w, label, inner = '') {
+  const R = size / 2 - w / 2 - 1, C = 2 * Math.PI * R, arc = C * .78, f = Math.min(1, (v || 0) / goal), c = size / 2, g = `cx="${c}" cy="${c}" r="${R}" fill="none" stroke-width="${w}" stroke-linecap="round" transform="rotate(129.6 ${c} ${c})"`;
+  return `<svg viewBox="0 0 ${size} ${size}" role="img" aria-label="${label}"><circle ${g} stroke="#ffffff26" stroke-dasharray="${arc} ${C}"/>${f > .004 ? `<circle ${g} stroke="${color}" stroke-dasharray="${arc * f} ${C}"/>` : ''}${inner}</svg>`;
+}
+const when = t => { const d = new Date(t), n = new Date(); return (key(d) === key(n) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ') + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
+const updater = () => `<div class="foot"><span>${busy ? 'Updating…' : S.fit.at ? 'Updated ' + when(S.fit.at) : 'Not connected yet'}</span><button data-a="fsync" ${busy ? 'disabled' : ''}>${S.fit.at ? 'Update' : 'Connect Fitbit'}</button></div>${fitMsg ? `<p style="margin-top:10px;font-size:14px">${esc(fitMsg)}</p>` : ''}`;
+const dayName = k => k === today() ? 'Today' : k === shift(today(), -1) ? 'Yesterday' : day(k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const workRow = w => `<div class="item"><span class="x"><span class="nm">${esc(w.n)}</span><span class="soft">${[`${r0(w.min)} min`, w.t && new Date(w.t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), w.hr && `${w.hr} bpm average`, w.mm > 1e5 && `${dist(w.mm)} ${distUnit()}`, w.hand && 'added by hand'].filter(Boolean).join(', ')}</span></span>${some(w.kcal) ? `<span class="k">${r0(w.kcal)} cal</span>` : ''}</div>`;
+
+/* ---------- screens ---------- */
+function fToday() {
+  const now = today(); if (cur > now) cur = now;
+  const d = fd(cur), s = strain(cur), W = workouts(cur), eaten = sum(entries(cur)).k, z = d.z, b = cur === now ? balance() : null;
+  const mini = (v, g, c, txt, l) => { const hit = some(v) && v >= g; return `<div>${ring(v, g, c, 100, 9, `${l}: ${some(v) ? txt : 'no data'}${hit ? ', goal met' : ''}`, hit ? `<path d="M36 51l10 10 19-21" fill="none" stroke="${c}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>` : `<text x="50" y="58" text-anchor="middle" font-size="22" font-weight="700" fill="#fff">${Math.round((v || 0) / g * 100)}%</text>`)}<b>${some(v) ? txt : '–'}</b><span>${l}</span></div>`; };
+  return `<div class="hero"><div class="date"><button data-a="day" data-v="-1" aria-label="Previous day">‹</button><b>${dayName(cur)}</b><button data-a="day" data-v="1" aria-label="Next day" ${cur >= now ? 'disabled' : ''}>›</button></div>
+  <div class="bigring">${ring(d.s, fg('s'), 'var(--b)', 320, 20, `${some(d.s) ? r0(d.s) : 'No'} steps, goal ${r0(fg('s'))}`, `<text x="160" y="172" text-anchor="middle" font-size="66" font-weight="700" fill="#fff">${some(d.s) ? r0(d.s) : '–'}</text><text x="160" y="204" text-anchor="middle" font-size="20" fill="#cfe6e8">steps</text><text x="160" y="284" text-anchor="middle" font-size="18" fill="${d.s >= fg('s') ? '#ffd257' : '#cfe6e8'}">${d.s >= fg('s') ? 'Goal met' : some(d.s) ? r0(fg('s') - d.s) + ' to go' : ''}</text>`)}</div>
+  <div class="tiles minis">${mini(d.zm, fg('zm'), '#7fc25b', r0(d.zm), 'zone min')}${mini(d.mm, fg('mm'), '#9fc9ff', some(d.mm) ? dist(d.mm) : '', distUnit())}${mini(d.cal, fg('cal'), '#ff9d73', r0(d.cal), 'cal burned')}</div>${updater()}</div>
+  ${!S.fit.at && !S.sample ? `<section><div class="card"><h2>Bring in your Fitbit</h2><p style="margin:8px 0 14px">Sign in with Google once and the last 90 days fill in here. Steps and active calories go to the Food side too.</p><button class="go wide" data-a="fsync">Connect Fitbit</button></div></section>` : ''}
+  <section><h2>Strain</h2>${s == null ? '<p class="soft" style="margin-top:6px">No heart rate data for this day.</p>' : `<div class="row" style="margin-top:8px;align-items:baseline"><b class="big">${s.toFixed(1)}</b><span class="x">${strainWord(s)}</span></div><div class="meter"><i style="width:${s * 10}%"></i></div>${z ? `<div class="three zones">${[['Moderate', z[1], '#7fc25b'], ['Vigorous', z[2], '#ffd257'], ['Peak', z[3], '#ff8a5c']].map(([n, v, c]) => `<div><span class="dot" style="background:${c};display:inline-block;width:10px;height:10px"></span> <b>${r0(v)} min</b><div class="soft">${n}</div></div>`).join('')}</div>` : ''}`}</section>
+  ${b && (S.fit.at || S.sample) ? `<section><div class="card"><h2>${b.need ? 'Training balance' : b.h}</h2><p style="margin-top:6px">${b.need ? 'This fills in after about three weeks of Fitbit data.' : b.p}</p></div></section>` : ''}
+  <section><div class="row"><h2 class="x">Workouts</h2><button class="plus" data-a="act" aria-label="Add an activity">+</button></div>${W.length ? W.map(workRow).join('') : '<p class="soft" style="margin-top:4px">None this day.</p>'}</section>
+  <section><h2>Food and activity</h2><div class="two" style="margin-top:8px"><div><b class="big" style="font-size:30px">${eaten ? r0(eaten) : '–'}</b><div class="soft">calories eaten</div></div><div><b class="big" style="font-size:30px">${some(d.cal) ? r0(d.cal) : '–'}</b><div class="soft">calories burned${cur === now ? ' so far' : ', whole day'}</div></div></div></section>`;
+}
+function weekStats(s) {
+  const now = today(), D = Array.from({ length: 7 }, (_, i) => shift(s, i)), past = D.filter(k => k <= now), full = past.filter(k => k < now && worn(k)), A1 = full.length ? full : past.filter(worn);
+  const has = i => past.some(k => some(fd(k)[i]));
+  return { D, past, s: has('s') ? add(past.map(k => fd(k).s)) : null, mm: has('mm') ? add(past.map(k => fd(k).mm)) : null, zm: has('zm') ? add(past.map(k => fd(k).zm)) : null, fl: has('fl') ? add(past.map(k => fd(k).fl)) : null,
+    cal: avg(A1.map(k => fd(k).cal).filter(some)), as: avg(A1.map(k => fd(k).s)), st: avg(A1.map(strain).filter(some)), ex: past.filter(k => workouts(k).some(w => w.min >= 10)).length, rhr: avg(past.map(k => S.fit.rhr[k]).filter(some)) };
+}
+let fwk = 0;
+function fWeek() {
+  const now = today(), s = shift(wkStart(now), -7 * fwk), w = weekStats(s), n = w.past.length, p = weekStats(shift(s, -7));
+  // a week in progress is compared with the same days last week
+  const pd = p.D.slice(0, n), P = fwk ? p : { ...p, s: pd.some(worn) ? add(pd.map(k => fd(k).s)) : null, mm: add(pd.map(k => fd(k).mm)), zm: add(pd.map(k => fd(k).zm)), fl: add(pd.map(k => fd(k).fl)), ex: pd.filter(k => workouts(k).some(x => x.min >= 10)).length };
+  const than = fwk ? 'than the week before' : 'than this point last week', best = w.past.filter(worn).sort((a, b) => fd(b).s - fd(a).s)[0];
+  const delta = (a, b, f, u = '') => a == null || b == null || P.s == null ? '' : Math.abs(a - b) < 1e-6 || f(Math.abs(a - b)) === f(0) ? 'same as before' : `${a > b ? '▲' : '▼'} ${f(Math.abs(a - b))}${u} ${a > b ? 'more' : 'less'}`;
+  const tile = (v, l, x) => `<div class="card"><b class="big" style="font-size:30px">${v}</b><div>${l}</div><div class="soft">${x || '&nbsp;'}</div></div>`;
+  return `<div class="hero"><div class="date"><button data-a="fwk" data-v="1" aria-label="Previous week">‹</button><b>${fwk ? `${sd(w.D[0])} – ${sd(w.D[6])}` : 'This week'}</b><button data-a="fwk" data-v="-1" aria-label="Next week" ${fwk ? '' : 'disabled'}>›</button></div>
+  <div class="stars">${w.D.map(k => { const v = fd(k).s, hit = v >= fg('s'), b = k === best; return `<button data-a="fday" data-v="${k}" ${k > now ? 'disabled' : ''} class="${b ? 'best' : ''}" aria-label="${day(k).toLocaleDateString(undefined, { weekday: 'long' })}: ${some(v) ? r0(v) + ' steps' + (hit ? ', goal met' : '') + (b ? ', best day' : '') : 'no steps'}"><span>${day(k).toLocaleDateString(undefined, { weekday: 'short' })}</span><svg viewBox="0 0 40 40" aria-hidden="true">${hit ? `<circle cx="20" cy="20" r="19" fill="var(--b)"/><path d="M20 8.5l3.5 7.3 8 1.1-5.8 5.6 1.4 8L20 26.7l-7.1 3.8 1.4-8-5.8-5.6 8-1.100z" fill="#0f4a52"/>` : `<circle cx="20" cy="20" r="17" fill="none" stroke="#ffffff30" stroke-width="4"/>${v ? `<circle cx="20" cy="20" r="17" fill="none" stroke="var(--b)" stroke-width="4" stroke-dasharray="${v / fg('s') * 106.8} 107" transform="rotate(-90 20 20)"/>` : ''}`}</svg><b>${some(v) ? short(v) : '–'}</b></button>`; }).join('')}</div>
+  <div style="text-align:center;margin-top:14px"><b class="big" style="font-size:52px">${w.s == null ? '–' : r0(w.s)}</b><div style="color:#cfe6e8;margin-top:4px">total steps</div><div style="margin-top:8px">${w.as ? `Average ${r0(w.as)} a day` : 'No steps yet'}${best ? `<br>Best day: ${day(best).toLocaleDateString(undefined, { weekday: 'long' })}, ${r0(fd(best).s)}` : ''}${w.s != null && P.s != null ? w.s === P.s ? `<br>Same as ${fwk ? 'the week before' : 'this point last week'}` : `<br>${w.s >= P.s ? '▲' : '▼'} ${r0(Math.abs(w.s - P.s))} ${w.s >= P.s ? 'more' : 'fewer'} ${than}` : ''}</div></div>${updater()}</div>
+  <section class="two">${tile(w.mm == null ? '–' : dist(w.mm), 'total ' + distUnit(), delta(w.mm, P.mm, dist))}${tile(w.cal == null ? '–' : r0(w.cal), 'calories burned a day', delta(w.cal, p.cal, r0))}${tile(w.zm == null ? '–' : r0(w.zm), 'zone minutes', delta(w.zm, P.zm, r0))}${tile(`${w.ex} of ${fg('ex')}`, 'days exercising', delta(w.ex, P.ex, r0))}${tile(w.st == null ? '–' : w.st.toFixed(1), 'average strain', delta(w.st, p.st, x => x.toFixed(1)))}${w.fl ? tile(r0(w.fl), 'floors', delta(w.fl, P.fl, r0)) : tile(w.rhr == null ? '–' : r0(w.rhr), 'resting heart rate', delta(w.rhr, p.rhr, r0, ' bpm'))}</section>
+  <section><p class="soft">${fwk ? 'Arrows compare with the week before.' : 'This week is still going, so totals are compared with the same days last week.'} Daily averages leave out today until it's over. Tap a day to open it.</p></section>`;
+}
+let fAll = false;
+function fWork() {
+  const t = today(), days = [...new Set([...S.fit.w.map(x => x.k), ...Object.keys(S.acts).filter(k => S.acts[k].length)])].filter(k => k <= t).sort().reverse(), L = fAll ? days : days.slice(0, 14), m = days.filter(k => k.slice(0, 7) === t.slice(0, 7)).flatMap(workouts);
+  return `<div class="hero"><h1 style="font-size:36px;margin:12px 0 4px">Workouts</h1><div class="two" style="margin-top:12px"><div><b class="big">${m.length}</b><div style="color:#cfe6e8">this month</div></div><div><b class="big">${r0(add(m.map(x => x.min)))}</b><div style="color:#cfe6e8">minutes</div></div></div>${updater()}</div>
+  <section><button class="go wide" data-a="act">Add one by hand</button></section>
+  ${L.map(k => `<section><h3>${dayName(k)}</h3>${workouts(k).map(workRow).join('')}</section>`).join('') || '<section class="soft">Workouts your Fitbit records will show up here.</section>'}
+  ${days.length > L.length ? `<section><button class="alt wide" data-a="fmore">Show ${days.length - L.length} more days</button></section>` : ''}`;
+}
+let fspan = 'week';
+function fTrends() {
+  const t = today(), K = Object.keys(S.fit.days).filter(k => worn(k) && k < t).sort(), D = Array.from({ length: 30 }, (_, i) => shift(t, i - 29)), mx = Math.max(fg('s'), ...D.map(k => fd(k).s || 0)) * 1.08, G = {};
+  for (const k of K) (G[fspan === 'week' ? wkStart(k) : k.slice(0, 7)] ||= []).push(k);
+  const rows = Object.keys(G).sort().reverse().map(id => { const l = G[id]; return `<div class="avg av"><span><b style="font-size:16px;font-weight:500">${fspan === 'week' ? 'Week of ' + sd(id) : day(id + '-01').toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</b><span class="soft" style="display:block">${nDays(l.length)}, ${r0(add(l.map(k => fd(k).zm)))} zone min</span></span><b>${r0(avg(l.map(k => fd(k).s)))}</b><b>${some(avg(l.map(k => fd(k).cal).filter(some))) ? r0(avg(l.map(k => fd(k).cal).filter(some))) : '–'}</b></div>`; }).join('');
+  const H = Object.entries(S.fit.rhr).sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-90); let chart = '<p class="soft" style="margin-top:6px">Not enough readings yet.</p>';
+  if (H.length > 2) {
+    let a = H[0][1]; const tr = H.map(([, v]) => a += (v - a) * .2), t0 = +day(H[0][0]), t1 = +day(H.at(-1)[0]), all = H.map(h => h[1]), lo = Math.min(...all) - 2, hi = Math.max(...all) + 2, x = k => 8 + (day(k) - t0) / (t1 - t0) * 324, y = v => 10 + (hi - v) / (hi - lo) * 120;
+    chart = `<svg viewBox="0 0 340 160" style="width:100%;margin-top:10px" role="img" aria-label="Resting heart rate, now about ${Math.round(tr.at(-1))} beats per minute">${H.map(([k, v]) => `<circle cx="${x(k)}" cy="${y(v)}" r="3" fill="var(--d)"/>`).join('')}<polyline points="${H.map(([k], i) => x(k) + ',' + y(tr[i])).join(' ')}" fill="none" stroke="var(--act)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><g font-size="13" fill="var(--soft)"><text x="8" y="154">${sd(H[0][0])}</text><text x="332" y="154" text-anchor="end">${sd(H.at(-1)[0])}</text></g></svg><p class="soft">Now about ${Math.round(tr.at(-1))} bpm. Follow the line, not single dots: readings are less exact without wearing the Fitbit overnight.</p>`;
+  }
+  const L30 = D.filter(k => worn(k) && k < t);
+  return `<div class="hero"><h1 style="font-size:36px;margin:12px 0 4px">Trends</h1><div class="two" style="margin-top:12px"><div><b class="big">${L30.length ? r0(avg(L30.map(k => fd(k).s))) : '–'}</b><div style="color:#cfe6e8">average steps, 30 days</div></div><div><b class="big">${L30.filter(k => fd(k).s >= fg('s')).length}</b><div style="color:#cfe6e8">days at the step goal</div></div></div>${updater()}</div>
+  <section><h2>Steps, last 30 days</h2><div class="bars" style="gap:2px">${D.map(k => `<div style="height:${(fd(k).s || 0) / mx * 100}%;background:${fd(k).s >= fg('s') ? 'var(--l)' : 'var(--line)'}" title="${sd(k)}: ${r0(fd(k).s)}"></div>`).join('')}<hr style="bottom:${fg('s') / mx * 100}%"></div><div class="row soft" style="justify-content:space-between"><span>${sd(D[0])}</span><span>Dashed line: ${r0(fg('s'))}</span><span>Today</span></div></section>
+  <section><h2>Daily averages</h2><div class="seg plain" role="group">${[['week', 'By week'], ['month', 'By month']].map(([v, n]) => `<button data-a="fspan" data-v="${v}" aria-pressed="${fspan === v}">${n}</button>`).join('')}</div>${rows ? `<div class="avg soft"><span></span><span>Steps</span><span>Burned</span></div>${rows}` : '<p class="soft">Nothing yet.</p>'}</section>
+  <section><h2>Resting heart rate</h2>${chart}</section>
+  <section class="stackv"><button class="alt" data-a="fgoals">Change goals</button><p class="soft">${S.fit.dev ? `Connected to ${esc(S.fit.dev)}. ` : ''}Strain is Plateful's own 0 to 10 score. It adds up the minutes your heart rate was raised, with harder zones counting more. It isn't medical advice.</p></section>`;
+}
+const goalSheet = () => ({ title: 'Daily goals', body: `<form id="gform" class="stackv"><label>Steps<input id="g-s" type="number" inputmode="numeric" min="1" step="any" value="${fg('s')}"></label><label>Zone minutes<input id="g-zm" type="number" inputmode="numeric" min="1" step="any" value="${fg('zm')}"></label><label>Distance, ${distUnit()}<input id="g-mm" type="number" inputmode="decimal" min="0.1" step="any" value="${r1(toDist(fg('mm')))}"></label><label>Calories burned, whole day<input id="g-cal" type="number" inputmode="numeric" min="1" step="any" value="${fg('cal')}"></label><label>Days exercising each week<input id="g-ex" type="number" inputmode="numeric" min="1" max="7" step="1" value="${fg('ex')}"></label><button class="go">Save goals</button></form>` });
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'gform') return; e.preventDefault(); const g = i => num($('#g-' + i).value), o = { s: g('s'), zm: g('zm'), mm: g('mm') && g('mm') * (mi() ? 1609344 : 1e6), cal: g('cal'), ex: g('ex') };
+  for (const i in o) if (o[i]) S.fit.goal[i] = i === 'mm' ? o[i] : Math.round(o[i]); save(); done(); toast('Goals saved');
+});
+const FA = {
+  side(v) { side = v; view = v === 'fit' ? 'ftoday' : 'today'; try { localStorage.setItem('plateful.side', v); } catch (e) {} if (cur > today() && v === 'fit') cur = today(); if (v === 'fit' && !PREVIEW && !live()) loadGoogle().catch(() => {}); render(); scrollTo(0, 0); fitAuto(); },
+  fsync() { if (PREVIEW) return toast('Fitbit updates work in the installed app.'); if (live()) return fitSync(); if (!S.fit.at) return push(waitSheet); S.fit.way === 'page' ? pageSignIn() : popupSignIn(); },
+  gPopup() { popupSignIn(); }, gPage() { pageSignIn(); },
+  fwk(v) { fwk = Math.max(0, fwk + +v); render(); }, fday(v) { cur = v; view = 'ftoday'; render(); scrollTo(0, 0); },
+  fmore() { fAll = true; const y = scrollY; render(); scrollTo(0, y); }, fspan(v) { fspan = v; const y = scrollY; render(); scrollTo(0, y); }, fgoals() { push(goalSheet); }
+};
+// refresh on opening while the hour-long sign-in is still good
+function fitAuto() { if (!PREVIEW && live() && S.fit.at && Date.now() - S.fit.at > 6e5) fitSync(true); }
+let side = 'food';
+function fitBoot() {
+  try { side = localStorage.getItem('plateful.side') === 'fit' ? 'fit' : 'food'; tok = JSON.parse(localStorage.getItem(TOK)); if (!live()) dropTok(); } catch (e) {}
+  if (PREVIEW && !S.fit.at && !Object.keys(S.fit.days).length) fitSample();
+  const back = pageReturn(); if (side === 'fit') view = 'ftoday'; render();
+  if (back) fitSync(); else { if (!PREVIEW && !live() && (side === 'fit' || S.fit.at)) loadGoogle().catch(() => {}); fitAuto(); }
+}
+function fitSample() {
+  for (let i = 0; i < 60; i++) { const k = shift(today(), -i), wv = [.2, -.15, .35, 0, .1, -.4, .25][(i * 3) % 7], s = i ? Math.round(11200 * (1 + wv) + i * 137 % 900) : 8432, hard = i % 3 === 1; S.fit.days[k] = { s, mm: s * 640, cal: 1750 + Math.round(s * .045), act: Math.round(s * .04), zm: hard ? 64 : 18 + i % 9, z: hard ? [60, 30, 15, 1] : [40, 18 + i % 9, 0, 0] }; S.fit.rhr[k] = 62 + [0, 1, -1, 2, 0][i % 5] + Math.round(i / 30); if (hard) S.fit.w.push({ k, t: k + (i % 2 ? 'T17:30' : 'T09:10'), n: i % 2 ? 'Ballet' : 'Walking', min: i % 2 ? 60 : 42, kcal: i % 2 ? 290 : 210, hr: i % 2 ? 118 : 109, mm: i % 2 ? null : 3500000 }); S.health[k] = { steps: s, burned: S.fit.days[k].act }; }
+}

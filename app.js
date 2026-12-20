@@ -17,8 +17,8 @@ const NUT = ['k', 'p', 'c', 'f', 'fib', 'sug', 'add', 'sat', 'na'];
 
 /* ---------- storage ---------- */
 const STORE = 'plateful.v1';
-const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1, body: {}, tips: 1, first: 0 }, foods: [], log: {}, health: {}, weight: {}, miss: [], hist: null, hz: null, memo: [], acts: {} });
-function merge(o) { const b = blank(); return { ...b, ...o, memo: Array.isArray(o.memo) ? o.memo : [], acts: o.acts && typeof o.acts === 'object' ? o.acts : {}, set: { ...b.set, ...(o.set || {}) } }; }
+const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1, body: {}, tips: 1, first: 0 }, foods: [], log: {}, health: {}, weight: {}, miss: [], hist: null, hz: null, memo: [], acts: {}, fit: blankFit() });
+function merge(o) { const b = blank(); return { ...b, ...o, memo: Array.isArray(o.memo) ? o.memo : [], acts: o.acts && typeof o.acts === 'object' ? o.acts : {}, fit: { ...b.fit, ...(o.fit || {}) }, set: { ...b.set, ...(o.set || {}) } }; }
 // a restored file is checked: only names, brands, servings and notes may hold special characters
 const FREE = ['name', 'brand', 'kw', 'l', 't', 'n', 'miss'], bare = x => String(x).replace(/[<>"'`&]/g, '');
 const clean = (v, k) => typeof v === 'string' ? (FREE.includes(k) ? v : bare(v)) : Array.isArray(v) ? v.map(x => clean(x, k)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([a, b]) => [bare(a), clean(b, a)])) : v;
@@ -88,10 +88,12 @@ function streak() {
 /* ---------- views ---------- */
 let view = 'today', cur = today(), lastToday = today();
 function render() {
-  $('#tabs').innerHTML = [['today', 'Today'], ['foods', 'My foods'], null, ['trends', 'Progress'], ['set', 'Settings']].map(t => t
+  const fit = side === 'fit'; document.documentElement.classList.toggle('fit', fit);
+  $('#tabs').innerHTML = (fit ? [['ftoday', 'Today'], ['fweek', 'Week'], null, ['fwork', 'Workouts'], ['ftrends', 'Trends']] : [['today', 'Today'], ['foods', 'My foods'], null, ['trends', 'Progress'], ['set', 'Settings']]).map(t => t
     ? `<button data-a="tab" data-v="${t[0]}" ${view === t[0] ? 'aria-current="page"' : ''}>${t[1]}</button>`
-    : `<button class="add" data-a="add" aria-label="Add food">+</button>`).join('');
-  $('#app').innerHTML = { today: vToday, foods: vFoods, trends: vTrends, set: vSet }[view]();
+    : `<button class="add" data-a="${fit ? 'act' : 'add'}" aria-label="${fit ? 'Add activity' : 'Add food'}">+</button>`).join('');
+  const sides = `<div class="sides" role="group" aria-label="Side">${[['food', 'Food'], ['fit', 'Fitness']].map(([v, n]) => `<button data-a="side" data-v="${v}" aria-pressed="${side === v}">${n}</button>`).join('')}</div>`;
+  $('#app').innerHTML = { today: vToday, foods: vFoods, trends: vTrends, set: vSet, ftoday: fToday, fweek: fWeek, fwork: fWork, ftrends: fTrends }[view]().replace('<div class="hero">', '<div class="hero">' + sides);
 }
 function plate(list, st) {
   const R = 132, C = 2 * Math.PI * R, tot = st.E, bud = st.D, den = Math.max(bud, tot, 1);
@@ -129,7 +131,7 @@ function vToday() {
   ${cur > now ? '<section class="soft">Planned ahead. These foods count on the day itself, not today.</section>' : `<section><div class="card"><div class="row"><h2 class="x">Activity</h2><button class="alt" style="background:var(--bg)" data-a="health">Edit totals</button></div>
   <div class="two" style="margin-top:8px"><div><b class="big" style="font-size:30px">${h.steps == null ? '–' : r0(h.steps)}</b><div class="soft">steps</div></div><div><b class="big" style="font-size:30px">${h.burned == null && !extraAct(cur) ? '–' : r0(burned(cur))}</b><div class="soft">active calories, ${S.set.back}% added back</div></div></div>${extraAct(cur) && h.burned != null ? `<p class="soft" style="margin-top:8px">${r0(h.burned)} from Fitbit plus ${r0(extraAct(cur))} you added.</p>` : ''}
   ${(S.acts[cur] || []).length ? `<div style="margin-top:8px">${S.acts[cur].map(x => `<button class="item" data-a="actEdit" data-v="${esc(x.id)}"><span class="x"><span class="nm">${esc(x.n)}</span><span class="soft">${r0(x.min)} min, ${EFF[x.lv].toLowerCase()}${x.worn ? ', in the Fitbit number' : ''}</span></span><span class="k">${r0(x.k)} cal</span></button>`).join('')}</div>` : ''}
-  <button class="${cur === now ? 'alt' : 'go'} wide" style="margin-top:14px${cur === now ? ';background:var(--bg);font-weight:700' : ''}" data-a="act">Add activity</button>${cur === now ? syncBtn('Update from Fitbit') : ''}</div></section>`}
+  <button class="${cur === now ? 'alt' : 'go'} wide" style="margin-top:14px${cur === now ? ';background:var(--bg);font-weight:700' : ''}" data-a="act">Add activity</button>${cur === now ? fitBtn() : ''}</div></section>`}
   <section><div class="row"><h2 class="x">Notes</h2><button class="plus" data-a="memo" aria-label="Add a note">+</button></div>${(l => l.length ? l.map(memoRow).join('') : `<p class="soft" style="margin-top:4px">${S.memo.length ? 'No other notes.' : 'Foods to try, things to buy, anything to remember.'}</p>`)(S.memo.filter(m => !memoDue().includes(m)))}</section>`;
 }
 /* notes for later: shown under the day's meals, and at the top once their day comes */
@@ -140,6 +142,8 @@ const memoSheet = () => ({ title: M ? 'Edit note' : 'New note', after: () => $('
 // A link, not script navigation: iPhone opens another app most reliably from a direct tap on a link.
 const syncBtn = t => PREVIEW ? `<button class="go wide" style="margin-top:14px" data-a="sync">${t}</button>`
   : `<a class="go wide" style="margin-top:14px;min-height:48px;border-radius:12px;display:grid;place-items:center;text-decoration:none" href="shortcuts://run-shortcut?name=Plateful" data-a="sync">${t}</a>`;
+// once the Fitness side is connected, it replaces the Shortcut
+const fitBtn = () => S.fit.at ? `<button class="go wide" style="margin-top:14px" data-a="fsync" ${busy ? 'disabled' : ''}>${busy ? 'Updating…' : 'Update from Fitbit'}</button><p class="soft" style="margin-top:8px">Updated ${when(S.fit.at)}.</p>` : syncBtn('Update from Fitbit');
 const syncSheet = () => ({ title: 'Update from Fitbit', body: `<p>The Plateful Shortcut is collecting today's numbers. When it's done, come back here and tap Finish.</p><button class="go wide" style="margin:14px 0" data-a="paste">Finish update</button><p class="soft">iPhone may ask to allow pasting. Tap Allow.</p>${syncBtn('Run it again').replace('class="go', 'class="alt')}<p class="soft" style="margin-top:16px">Nothing happened? The Shortcut may not be set up on this phone yet.</p>${howTo()}` });
 /* Gentle ideas when the day is over budget. On purpose, no "minutes to burn it off" math. */
 const IDEAS = { day: ['A 20-minute walk, inside or out', 'Dancing to a few favorite songs', 'An easy bike ride', 'Ten minutes of yoga or stretching', 'A swim or a walk in the pool', 'Light yard work or tidying a room', 'A few trips up and down the stairs', 'Light weights or resistance bands'], night: ['A slow stroll after dinner', 'Ten minutes of gentle stretching', 'Easy yoga before bed', 'Tidying up to some music'] };
@@ -195,7 +199,7 @@ function parseNotes(text) {
   }
   return out;
 }
-function history() {
+function oldRows() {
   const h = S.hist; if (!h) return '';
   const list = [...(span === 'week' ? h.weeks : h.months)].reverse(), ro = (a, b, u) => a == null ? '' : `<br>${a.toLocaleString()} to ${b.toLocaleString()} ${u}`;
   return `<h3 style="margin:22px 0 4px">From your notes</h3>${list.map(p => span === 'week'
@@ -242,7 +246,7 @@ function averages() {
   return `<section><h2>Averages</h2><div class="seg plain" role="group" aria-label="Show averages by">${[['week', 'By week'], ['month', 'By month']].map(([v, n]) => `<button data-a="span" data-v="${v}" aria-pressed="${span === v}">${n}</button>`).join('')}</div>
   ${P.length ? `<div class="avg soft"><span>Per logged day</span><span>Calories</span><span>Protein</span></div>${P.map(p => `<details class="av"><summary class="avg"><span>${p.name}<br><span class="soft">${nDays(p.days.length)} logged${p.days.length > 1 ? `<br>${range(p.days, 'cal').map(r0).join(' to ')} cal<br>${range(p.days, 'pro').map(r0).join(' to ')} g protein` : ''}${span === 'week' && S.set.target ? `<br>${pts() ? 'Points' : 'Calories'}: ${net(p)}` : ''}</span></span><b>${r0(p.cal)}</b><b>${r0(p.pro)} g</b></summary>${p.days.map(d => `<div class="avg soft"><span>${day(d.k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span><span>${r0(d.cal)}</span><span>${r0(d.pro)} g</span></div>`).join('')}</details>`).join('')}
   <p class="soft" style="margin:10px 0">Tap a row to see each day. Days with nothing logged don't count, and today joins in tomorrow.${span === 'week' ? ' The plus or minus is the weekly extra left at the end: minus means the week went over.' : ''}${gap ? ' Some foods, such as Quick calories, have no protein number, so real protein may be higher.' : ''}</p><button class="alt wide" data-a="copyAvg">Copy for Notes</button>` : '<p class="soft" style="margin-top:8px">Averages start the day after your first logged day.</p>'}
-  ${healthiWeeks()}${history()}<button class="alt wide" style="margin-top:10px" data-a="notes">${S.hist ? 'Replace imported notes' : 'Bring in old notes'}</button><button class="alt wide" style="margin-top:10px" data-a="hzPick">Bring in a Healthi export</button><input id="hzFile" type="file" accept=".csv,text/csv,text/plain" multiple hidden></section>`;
+  ${healthiWeeks()}${oldRows()}<button class="alt wide" style="margin-top:10px" data-a="notes">${S.hist ? 'Replace imported notes' : 'Bring in old notes'}</button><button class="alt wide" style="margin-top:10px" data-a="hzPick">Bring in a Healthi export</button><input id="hzFile" type="file" accept=".csv,text/csv,text/plain" multiple hidden></section>`;
 }
 function vTrends() {
   const W = Object.entries(S.weight).sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-90), u = S.set.unit;
@@ -275,7 +279,7 @@ function vSet() {
   <label>Active calories added back to the budget<select id="s-back">${[[0, 'None'], [50, 'Half'], [100, 'All']].map(o => `<option value="${o[0]}" ${s.back === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label>
   <label>Weight unit<select id="s-unit">${['lb', 'kg'].map(o => `<option ${s.unit === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
   <label>USDA food search key<input id="s-key" value="${esc(s.key)}" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Using the shared demo key"></label><p class="soft">The demo key allows only a few searches an hour. A personal key is free at <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener" style="color:inherit">fdc.nal.usda.gov</a>.</p></section>
-  <section><h2>Fitbit and Apple Health</h2><p class="soft" style="margin-top:6px">A web app can't open Apple Health itself, so an iPhone Shortcut carries the numbers across.</p>${howTo()}</section>
+  <section><h2>Fitbit</h2><p class="soft" style="margin:6px 0 12px">${S.fit.at ? `Connected through Google. Updated ${when(S.fit.at)}.` : 'Connect on the Fitness side and steps and active calories fill in here by themselves.'}</p><div class="two"><button class="alt" data-a="side" data-v="fit">Open Fitness</button><button class="alt" data-a="fgoals">Fitness goals</button></div><p class="soft" style="margin-top:14px">The older way, through Apple Health and an iPhone Shortcut, still works if Google sign-in doesn't.</p>${howTo()}</section>
   <section><h2>Backup</h2><p class="soft" style="margin:6px 0 12px">The log lives only on this phone. Save a copy now and then, and before changing phones.</p><div class="two"><button class="go" data-a="backup">Save a copy</button><button class="alt" data-a="restore">Restore a copy</button></div><input id="s-file" type="file" accept=".json,application/json" hidden></section>
   <section><h2>How points work</h2><p class="soft" style="margin-top:6px">Points are Plateful's own measure, so they won't match Healthi's BITES. 50 calories is about 1 point. Foods with a high score cost up to 30% less, and low-scoring foods cost up to 24% more. Food uses the daily points first, then activity, then the weekly extra.</p></section>
   <section><h2>How the score works</h2><p class="soft" style="margin-top:6px">Every food starts at 5. Protein and fiber move it up. Sugar, saturated fat and sodium move it down, all compared per 100 calories. Sugar in whole foods such as fruit isn't counted against them. It's a rough guide for comparing foods, not medical advice. A dash means the label was missing a number.</p></section>
@@ -575,7 +579,7 @@ function actShow() {
   document.querySelectorAll('#xform [data-a=actLv]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === X.lv)); document.querySelectorAll('#xform [data-a=actWorn]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === X.worn));
   $('#x-hint').textContent = ['Easy: you could sing.', 'Medium: you could talk, but not sing.', 'Hard: only a few words at a time.'][X.lv];
   const add = inU((X.k || 0) * S.set.back / 100);
-  $('#x-note').textContent = X.worn == null ? 'This keeps a workout from being counted twice.' : X.worn ? 'It goes on the list, but adds nothing extra. The Fitbit already counted it.' : !S.set.back ? 'It goes on the list. Settings is set to add no activity back to the budget.' : `Adds ${add} ${unit(add)} to the day${S.set.back < 100 ? `, with ${S.set.back}% added back` : ''}.`;
+  $('#x-note').textContent = X.worn == null ? (S.fit.w.some(w => w.k === cur && same(w.n, X.n)) ? 'Your Fitbit already recorded this one, so pick Yes.' : 'This keeps a workout from being counted twice.') : X.worn ? 'It goes on the list, but adds nothing extra. The Fitbit already counted it.' : !S.set.back ? 'It goes on the list. Settings is set to add no activity back to the budget.' : `Adds ${add} ${unit(add)} to the day${S.set.back < 100 ? `, with ${S.set.back}% added back` : ''}.`;
 }
 function putAct(x) { (S.acts[cur] ||= []).push(x); save(); done(); toast(`Added ${x.n}`, 'Undo', () => { S.acts[cur] = S.acts[cur].filter(y => y !== x); save(); render(); }); }
 function healthSheet() {
@@ -603,7 +607,7 @@ const _draw = draw; draw = function () { document.body.append($('#toast')); _dra
 /* ---------- actions ---------- */
 const A = {
   tab(v) { view = v; render(); scrollTo(0, 0); }, day(v) { cur = shift(cur, +v); render(); }, mode(v) { S.set.mode = v; save(); render(); $(`.seg [data-v=${v}]`)?.focus({ preventScroll: true }); }, goto(v) { cur = v; render(); }, scanNow() { A.add(); push(scanSheet); }, back,
-  add(v) { if (view !== 'today') cur = today(); meal = v || mealNow(); q = ''; pick = null; stack = []; push(addSheet); },
+  add(v) { if (side === 'fit') { side = 'food'; view = 'today'; render(); } if (view !== 'today') cur = today(); meal = v || mealNow(); q = ''; pick = null; stack = []; push(addSheet); },
   open(v) { const f = byId(v); if (f) { if (!stack.length) { cur = today(); meal = mealNow(); } portion(f); } },
   fast(v) { const f = byId(v), l = recents().find(e => e.food.id === v), sv = l && f.sv.find(s => s.l === l.sv.l), s = sv || f.sv[0], n = sv ? l.qty : 1; if (pick) { const cb = pick; pick = null; cb({ food: strip(f), sv: s, qty: n }); stack.pop(); return draw(); } put(f, s, n, meal); results(); },
   edit(v) { const e = entries(cur).find(x => x.id === v); if (e) { stack = []; portion(e.food, e); } },
@@ -624,7 +628,7 @@ const A = {
   async copyAvg() { const t = `Plateful averages ${span === 'week' ? 'by week' : 'by month'}\n` + periods(span).map(p => `${p.name}: ${range(p.days, 'cal').map(Math.round).join('-')}; ${range(p.days, 'pro').map(r1).join('-')}${span === 'week' ? '; ' + net(p) : ''}; Avg. ${Math.round(p.cal)}/${r1(p.pro)}`).join('\n'); try { await navigator.clipboard.writeText(t); toast('Copied'); } catch (e) { toast('Copying was blocked.'); } },
   hush() { S.hush = today(); save(); render(); },
   unlog() { const e = P.edit, k = cur; S.log[k] = entries(k).filter(x => x !== e); save(); done(); toast('Removed ' + e.food.name, 'Undo', () => { (S.log[k] ||= []).push(e); save(); render(); }); },
-  act() { xq = ''; push(actSheet); },
+  act() { xq = ''; if (view === 'fweek' || view === 'fwork' || view === 'ftrends') cur = today(); push(actSheet); },
   actPick(v) { const u = usual().find(x => x.n === v); X = { n: v.slice(0, 60), min: u?.min || null, lv: u?.lv ?? 1, worn: u ? u.worn : null }; push(actForm); },
   actFast(v) { const x = usual().find(y => y.id === v); if (x) putAct({ ...x, id: uid() }); },
   actEdit(v) { const x = S.acts[cur].find(y => y.id === v); X = { ...x, own: 1 }; push(actForm); },
@@ -662,6 +666,7 @@ const A = {
   restore() { $('#s-file').click(); },
   wipeSample() { S = blank(); save(); cur = today(); render(); }
 };
+Object.assign(A, FA);
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v, b); });
 /* swipe a food row sideways to add it; up and down still scrolls */
 let sw = null, swiped = 0;
@@ -720,7 +725,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'snapFile') { try { const c = await picture(file, 1600), code = await decode(c.getContext('2d').getImageData(0, 0, c.width, c.height)); if (code) lookup(code); else toast('No barcode found in that photo. Try closer, or type the number.'); } catch (x) { toast("Couldn't read that photo."); } }
   if (t.id === 's-file') { try { const o = JSON.parse(await file.text()); if (o.v !== 1 || typeof o.log !== 'object') throw 0; const old = S; S = merge(clean(o)); S.set.key ||= old.set.key; save(); render(); toast('Backup restored', 'Undo', () => { S = old; save(); render(); }); } catch (x) { toast("That file isn't a Plateful backup."); } }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; const t = today(); if (t !== lastToday) { if (cur === lastToday) cur = t; lastToday = t; if (!stack.length) render(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; const t = today(); if (t !== lastToday) { if (cur === lastToday) cur = t; lastToday = t; if (!stack.length) render(); } fitAuto(); });
 
 /* ---------- start ---------- */
 if (PREVIEW && !hadData) {
@@ -729,5 +734,5 @@ if (PREVIEW && !hadData) {
   S.log[cur] = [e('Oatmeal, cooked in water', 'b'), e('Blueberries', 'b', .5), e('Milk, 2%', 'b', .5), e('Chicken breast, cooked', 'l', 1.5), e('Quinoa, cooked', 'l'), e('Broccoli, cooked', 'l'), e('Olive oil', 'l'), e('Almonds', 's')];
   for (let i = 1; i < 14; i++) { const k = shift(cur, -i); S.log[k] = [e('Egg, large', 'b', 2), e('Bread, whole wheat', 'b', 2), e('Banana', 'b'), e('Turkey, sliced deli', 'l', 2), e('Pasta, cooked', 'd', 2 + i % 3), e('Salmon, cooked', 'd', 2), e('Dark chocolate, 70-85%', 's', i % 2 + .5)]; S.health[k] = { steps: 5200 + i * 733 % 4100, burned: 200 }; S.weight[k] = r1(164 + i * .12 + [.6, -.5, .2, -.3][i % 4]); }
 }
-render();
+fitBoot();
 if (!PREVIEW && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://api.nal.usda.gov https://world.openfoodfacts.org; manifest-src 'self'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://api.nal.usda.gov https://world.openfoodfacts.org https://health.googleapis.com https://accounts.google.com/gsi/; manifest-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <title>Plateful</title>
 <meta name="claude:search" content="Plateful is a food and calorie tracker for a phone. A person logs meals, scans barcodes, saves favorites, builds recipes and follows steps and weight. A beet-red screen shows a dinner plate whose rim fills with a colour for each meal.">
@@ -75,6 +75,12 @@ dialog::backdrop{background:#2b132099}
 .cam video{width:100%;height:100%;object-fit:cover}.cam i{position:absolute;inset:32% 8%;border:3px solid var(--b);border-radius:14px}
 #toast{position:fixed;z-index:5;left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));max-width:588px;margin:auto;background:#2b1320;color:#fff;border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;min-height:52px;gap:8px;border:1px solid #ffffff30}
 #toast[hidden]{display:none}#toast span{flex:1}#toast button{color:var(--b);font-weight:700}
+.fit{--beet:#0f4a52;--act:light-dark(#0f4a52,#8fdcd6);--on:light-dark(#fff,#0b2a2f);--fill:light-dark(#eef5f5,#16282b);--line:light-dark(#d9e6e7,#2a4146);--soft:light-dark(#4c666b,#a9c4c8);--ink:light-dark(#10282c,#eaf5f6);--bg:light-dark(#fff,#0d1a1d)}
+.fit .tiles span,.fit .foot span{color:#cfe6e8}
+.sides{display:flex;justify-content:center;gap:26px;margin-bottom:2px}.sides button{padding:0 4px;border-radius:0;font-size:18px;opacity:.72;border-bottom:3px solid transparent}.sides [aria-pressed=true]{opacity:1;font-weight:700;border-color:var(--b)}
+.bigring svg{display:block;width:min(76vw,320px);margin:2px auto -14px}.minis svg{display:block;width:min(100%,104px);margin:0 auto -8px}.minis b{font-size:24px}
+.meter{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin:10px 0 14px}.meter i{display:block;height:100%;background:linear-gradient(90deg,#7fc25b,#ffd257 55%,#ff8a5c);background-size:100vw}.zones{gap:6px}
+.stars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));margin-top:8px}.stars button{padding:4px 0;display:grid;justify-items:center;align-content:end;gap:4px}.stars svg{width:34px}.stars .best svg{width:46px}.stars span{font-size:13px;color:#cfe6e8}.stars b{font-size:14px}.stars :disabled{opacity:.45}
 svg text{font-family:Gabarito,system-ui,sans-serif}
 .bars{display:flex;align-items:flex-end;gap:4px;height:130px;position:relative;margin-top:14px}.bars div{flex:1;background:var(--d);border-radius:5px 5px 0 0;min-height:2px}
 .bars hr{position:absolute;left:0;right:0;margin:0;border:0;border-top:2px dashed var(--ink)}
@@ -87,6 +93,7 @@ ol{padding-left:22px;margin:8px 0}li{margin:5px 0}summary{min-height:44px;displa
 <script src="foods.js"></script>
 <script src="menus.js"></script>
 <script src="acts.js"></script>
+<script src="fit.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
