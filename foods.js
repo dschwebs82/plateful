@@ -71,6 +71,9 @@ const BASIC = [
 ['Hummus',166,7.9,14.3,9.6,6,.3,1.4,379,'2 tbsp',30,0],
 ['Salsa',29,1.5,6.7,.2,1.9,4,0,711,'2 tbsp',32,0]
 ].map((a,i)=>({id:'b'+i,name:a[0],brand:'Typical values',n:{k:a[1],p:a[2],c:a[3],f:a[4],fib:a[5],sug:a[6],sat:a[7],na:a[8]},sv:[{l:a[9],g:a[10]}],whole:!!a[11]}));
+// Added sugar per 100 g for the common foods that aren't whole foods, estimated from typical labels. Whole foods have none.
+const ADDED = { 'Pasta, cooked': 0, 'Bread, whole wheat': 3.5, 'Bread, white': 4.5, 'Tortilla, flour': 2, 'Turkey, sliced deli': 1.8, 'Bacon, cooked': 0, 'Peanut butter': 6.3, 'Cheddar cheese': 0, 'Mozzarella, part skim': 0, 'Butter': 0, 'Olive oil': 0, 'Mayonnaise': 0, 'Ranch dressing': 3.3, 'Ketchup': 18, 'Sugar': 99.8, 'Honey': 82.1, 'Orange juice': 0, 'Cola': 10.6, 'Beer, regular': 0, 'Wine, red': 0, 'Pizza, cheese': 1.5, 'French fries': 0, 'Potato chips': 0, 'Dark chocolate, 70-85%': 24, 'Ice cream, vanilla': 15, 'Hummus': 0, 'Salsa': 0 };
+for (const f of BASIC) f.n.add = f.whole ? 0 : ADDED[f.name] ?? null;
 
 // Grocery items with values from package labels as listed by stores and nutrition sites (Dec 2026). Labels change, so the package wins.
 // name, brand, grams the numbers are for, [kcal, protein, carbs, fat, fiber, sugar, added sugar, saturated fat, sodium mg], servings [label, grams], search words, 1 = whole food. null = not listed
