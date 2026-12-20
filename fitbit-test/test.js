@@ -7,7 +7,7 @@ const say = (t, bad) => { $('#msg').textContent = t; $('#msg').className = bad ?
 const pad = n => String(n).padStart(2, '0'), ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const ago = n => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
 const hm = m => `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`;
-try { $('#cid').value = localStorage.getItem(KEY) || ''; } catch (e) {}
+try { $('#cid').value = localStorage.getItem(KEY) || $('#cid').value; } catch (e) {}
 
 async function call(path, body) {
   let r; try { r = await fetch(API + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }); }
