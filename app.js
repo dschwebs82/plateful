@@ -19,6 +19,9 @@ const NUT = ['k', 'p', 'c', 'f', 'fib', 'sug', 'add', 'sat', 'na'];
 const STORE = 'plateful.v1';
 const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1, body: {}, tips: 1, first: 0 }, foods: [], log: {}, health: {}, weight: {}, miss: [], hist: null, hz: null, memo: [], acts: {} });
 function merge(o) { const b = blank(); return { ...b, ...o, memo: Array.isArray(o.memo) ? o.memo : [], acts: o.acts && typeof o.acts === 'object' ? o.acts : {}, set: { ...b.set, ...(o.set || {}) } }; }
+// a restored file is checked: only names, brands, servings and notes may hold special characters
+const FREE = ['name', 'brand', 'kw', 'l', 't', 'n', 'miss'], bare = x => String(x).replace(/[<>"'`&]/g, '');
+const clean = (v, k) => typeof v === 'string' ? (FREE.includes(k) ? v : bare(v)) : Array.isArray(v) ? v.map(x => clean(x, k)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([a, b]) => [bare(a), clean(b, a)])) : v;
 let S = blank(), hadData = false;
 try { const t = localStorage.getItem(STORE); if (t) { S = merge(JSON.parse(t)); hadData = true; } } catch (e) {}
 function save() {
@@ -120,20 +123,20 @@ function vToday() {
   <section style="padding-top:6px">${MEALS.map(([m, name]) => {
     const l = L.filter(e => e.meal === m), prev = !l.length && entries(shift(cur, -1)).some(e => e.meal === m);
     return `<div class="meal"><header><span class="dot" style="background:${COL[m]}"></span><h2>${name}</h2>${l.length ? `<b>${r0(total(l))}</b>` : ''}<button class="plus" data-a="add" data-v="${m}" aria-label="Add to ${name}">+</button></header>
-    ${l.map(e => `<button class="item" data-a="edit" data-v="${e.id}">${badge(score(e.food))}<span class="x"><span class="nm">${esc(e.food.name)}</span><span class="soft">${esc(amount(e))}</span></span><span class="k">${r0(U(e))}</span></button>`).join('')}
+    ${l.map(e => `<button class="item" data-a="edit" data-v="${esc(e.id)}">${badge(score(e.food))}<span class="x"><span class="nm">${esc(e.food.name)}</span><span class="soft">${esc(amount(e))}</span></span><span class="k">${r0(U(e))}</span></button>`).join('')}
     ${prev ? `<button class="soft" style="padding:0;text-decoration:underline" data-a="repeat" data-v="${m}">Repeat the day before</button>` : ''}</div>`;
   }).join('')}</section>
   ${cur > now ? '<section class="soft">Planned ahead. These foods count on the day itself, not today.</section>' : `<section><div class="card"><div class="row"><h2 class="x">Activity</h2><button class="alt" style="background:var(--bg)" data-a="health">Edit totals</button></div>
   <div class="two" style="margin-top:8px"><div><b class="big" style="font-size:30px">${h.steps == null ? '–' : r0(h.steps)}</b><div class="soft">steps</div></div><div><b class="big" style="font-size:30px">${h.burned == null && !extraAct(cur) ? '–' : r0(burned(cur))}</b><div class="soft">active calories, ${S.set.back}% added back</div></div></div>${extraAct(cur) && h.burned != null ? `<p class="soft" style="margin-top:8px">${r0(h.burned)} from Fitbit plus ${r0(extraAct(cur))} you added.</p>` : ''}
-  ${(S.acts[cur] || []).length ? `<div style="margin-top:8px">${S.acts[cur].map(x => `<button class="item" data-a="actEdit" data-v="${x.id}"><span class="x"><span class="nm">${esc(x.n)}</span><span class="soft">${r0(x.min)} min, ${EFF[x.lv].toLowerCase()}${x.worn ? ', in the Fitbit number' : ''}</span></span><span class="k">${r0(x.k)} cal</span></button>`).join('')}</div>` : ''}
+  ${(S.acts[cur] || []).length ? `<div style="margin-top:8px">${S.acts[cur].map(x => `<button class="item" data-a="actEdit" data-v="${esc(x.id)}"><span class="x"><span class="nm">${esc(x.n)}</span><span class="soft">${r0(x.min)} min, ${EFF[x.lv].toLowerCase()}${x.worn ? ', in the Fitbit number' : ''}</span></span><span class="k">${r0(x.k)} cal</span></button>`).join('')}</div>` : ''}
   <button class="${cur === now ? 'alt' : 'go'} wide" style="margin-top:14px${cur === now ? ';background:var(--bg);font-weight:700' : ''}" data-a="act">Add activity</button>${cur === now ? syncBtn('Update from Fitbit') : ''}</div></section>`}
   <section><div class="row"><h2 class="x">Notes</h2><button class="plus" data-a="memo" aria-label="Add a note">+</button></div>${(l => l.length ? l.map(memoRow).join('') : `<p class="soft" style="margin-top:4px">${S.memo.length ? 'No other notes.' : 'Foods to try, things to buy, anything to remember.'}</p>`)(S.memo.filter(m => !memoDue().includes(m)))}</section>`;
 }
 /* notes for later: shown under the day's meals, and at the top once their day comes */
 let M = null, memoDraft = '';
 const memoDue = () => S.memo.filter(m => m.d && (m.d === cur || (cur === today() && m.d < cur)));
-const memoRow = m => `<div class="row"><button class="item x" data-a="memo" data-v="${m.id}"><span class="x"><span class="nm" style="white-space:pre-wrap">${esc(m.t)}</span>${m.d ? `<span class="soft">For ${day(m.d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>` : ''}</span></button><button class="alt" data-a="memoDone" data-v="${m.id}" aria-label="Done: ${esc(m.t)}">Done</button></div>`;
-const memoSheet = () => ({ title: M ? 'Edit note' : 'New note', after: () => $('#m-text').focus(), body: `<form id="mform" class="stackv"><label>Note<textarea id="m-text" rows="5" required>${esc(M ? M.t : memoDraft)}</textarea></label><label>Remind on the Today screen (optional)<input id="m-day" type="date" style="min-width:0" value="${esc(M?.d || '')}"></label><p class="soft">Pick a day and the note moves to the top of the Today screen that day. The app doesn't send alerts.</p><button class="go">Save note</button>${M ? `<button type="button" class="alt" data-a="memoDone" data-v="${M.id}">Delete note</button>` : ''}</form>` });
+const memoRow = m => `<div class="row"><button class="item x" data-a="memo" data-v="${esc(m.id)}"><span class="x"><span class="nm" style="white-space:pre-wrap">${esc(m.t)}</span>${m.d ? `<span class="soft">For ${day(m.d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>` : ''}</span></button><button class="alt" data-a="memoDone" data-v="${esc(m.id)}" aria-label="Done: ${esc(m.t)}">Done</button></div>`;
+const memoSheet = () => ({ title: M ? 'Edit note' : 'New note', after: () => $('#m-text').focus(), body: `<form id="mform" class="stackv"><label>Note<textarea id="m-text" rows="5" required>${esc(M ? M.t : memoDraft)}</textarea></label><label>Remind on the Today screen (optional)<input id="m-day" type="date" style="min-width:0" value="${esc(M?.d || '')}"></label><p class="soft">Pick a day and the note moves to the top of the Today screen that day. The app doesn't send alerts.</p><button class="go">Save note</button>${M ? `<button type="button" class="alt" data-a="memoDone" data-v="${esc(M.id)}">Delete note</button>` : ''}</form>` });
 // A link, not script navigation: iPhone opens another app most reliably from a direct tap on a link.
 const syncBtn = t => PREVIEW ? `<button class="go wide" style="margin-top:14px" data-a="sync">${t}</button>`
   : `<a class="go wide" style="margin-top:14px;min-height:48px;border-radius:12px;display:grid;place-items:center;text-decoration:none" href="shortcuts://run-shortcut?name=Plateful" data-a="sync">${t}</a>`;
@@ -145,7 +148,7 @@ function ideas() {
   return `<section><div class="card"><div class="row"><h2 class="x">A little over today</h2><button class="alt" style="background:var(--bg)" data-a="hush">Hide</button></div><p style="margin:8px 0">That happens, and one day won't undo your progress. If you feel like moving, try one of these:</p><ul style="margin:0;padding-left:20px">${[0, 1, 2].map(i => `<li>${l[(o + i) % l.length]}</li>`).join('')}</ul><p class="soft" style="margin-top:8px">No need to make up for it. Tomorrow starts fresh.</p></div></section>`;
 }
 const amount = e => `${r1(e.qty)} × ${e.sv.l}`;
-const foodRow = (f, a, extra = '') => `<div class="${extra ? 'swipe' : ''}" data-id="${f.id}"><div class="row"><button class="item x" data-a="${a}" data-v="${f.id}">${badge(score(f))}<span class="x"><span class="nm">${esc(f.name)}</span><span class="soft">${f.brand ? esc(f.brand) + ', ' : ''}${esc(f.sv[0].l)}</span></span><span class="k">${r0(pts() ? toPts(f, scale(f.n, f.sv[0].g).k) : scale(f.n, f.sv[0].g).k)}</span></button>${extra}</div></div>`;
+const foodRow = (f, a, extra = '') => `<div class="${extra ? 'swipe' : ''}" data-id="${esc(f.id)}"><div class="row"><button class="item x" data-a="${a}" data-v="${esc(f.id)}">${badge(score(f))}<span class="x"><span class="nm">${esc(f.name)}</span><span class="soft">${f.brand ? esc(f.brand) + ', ' : ''}${esc(f.sv[0].l)}</span></span><span class="k">${r0(pts() ? toPts(f, scale(f.n, f.sv[0].g).k) : scale(f.n, f.sv[0].g).k)}</span></button>${extra}</div></div>`;
 function vFoods() {
   const rec = S.foods.filter(f => f.items), fav = S.foods.filter(f => f.fav && !f.items), own = S.foods.filter(f => !f.fav && !f.items);
   const block = (h, l, none) => `<section><h2>${h}</h2>${l.map(f => foodRow(f, f.items ? 'editRecipe' : f.own ? 'editFood' : 'open')).join('') || `<p class="soft" style="margin-top:6px">${none}</p>`}</section>`;
@@ -316,7 +319,7 @@ function results() {
   const el = $('#res'); if (!el) return;
   shown = {}; const words = plain(q).split(' ').filter(Boolean);
   const reg = l => l.map(f => (shown[f.id] = f));
-  const block = (h, l) => l.length ? `<h3 style="margin-top:14px">${h}</h3>` + reg(l).map(f => foodRow(f, 'open', `<button class="plus" data-a="fast" data-v="${f.id}" aria-label="Add ${esc(f.name)} now">+</button>`)).join('') : '';
+  const block = (h, l) => l.length ? `<h3 style="margin-top:14px">${h}</h3>` + reg(l).map(f => foodRow(f, 'open', `<button class="plus" data-a="fast" data-v="${esc(f.id)}" aria-label="Add ${esc(f.name)} now">+</button>`)).join('') : '';
   const hit = f => { const t = plain(`${f.name} ${f.brand || ''} ${f.kw || ''}`); return words.every(w => t.includes(w.length > 3 ? w.replace(/es$|([^s])s$/, '$1') : w)); };
   if (!words.length) { el.innerHTML = (recents().length ? '<p class="soft" style="margin-top:12px">Swipe a food sideways to add it.</p>' : '') + block('Recent', recents().map(e => e.food)) + block('Favorites', S.foods.filter(f => f.fav && !recents().some(e => e.food.id === f.id))) + block('Recipes', S.foods.filter(f => f.items && !f.fav && !recents().some(e => e.food.id === f.id))) || '<p class="soft" style="margin-top:14px">Search for a food, or scan its barcode. Foods you use will show up here.</p>'; return; }
   const mine = [...new Map([...recents().map(e => e.food), ...S.foods].map(f => [f.id, f])).values()].filter(hit), ids = new Set(mine.map(f => f.id)), menu = MENU.filter(f => hit(f) && !ids.has(f.id));
@@ -425,7 +428,8 @@ async function picture(file, max) {
 }
 
 /* nutrition label photo */
-const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
+// tesseract.js 7.0.0 and its English data, kept in ocr/ so nothing is loaded from another site
+const OCR = new URL('ocr/', location.href).href;
 function labelSheet() {
   return { title: 'Read a label', body: `<p>Take a close, straight, well-lit photo of the Nutrition Facts panel. You'll check the numbers before saving.</p><button class="go wide" style="margin-top:14px" data-a="labelPhoto">Choose a photo</button><input id="labelFile" type="file" accept="image/*" hidden><p class="soft" id="ocr" role="status" style="margin-top:12px">The first use downloads the reader, about 5 to 10 MB.</p>` };
 }
@@ -433,8 +437,8 @@ async function readLabel(file) {
   const sheet = stack.at(-1), say = t => { const e = $('#ocr'); if (e) e.textContent = t; };
   say('Reading the label…');
   try {
-    const c = await picture(file, 1800); await lib(TESS);
-    const w = await Tesseract.createWorker('eng', 1, { logger: m => m.status === 'recognizing text' && say(`Reading the label… ${Math.round(m.progress * 100)}%`) });
+    const c = await picture(file, 1800); await lib(OCR + 'tesseract.min.js');
+    const w = await Tesseract.createWorker('eng', 1, { workerPath: OCR + 'worker.min.js', corePath: OCR, langPath: OCR, workerBlobURL: false, logger: m => m.status === 'recognizing text' && say(`Reading the label… ${Math.round(m.progress * 100)}%`) });
     const t = (await w.recognize(c)).data.text; await w.terminate();
     if (stack.at(-1) !== sheet) return;
     const f = parseLabel(t);
@@ -552,7 +556,7 @@ const actRow = (n, s, v, plus = '') => `<div class="row"><button class="item x" 
 function actList() {
   const w = plain(xq).split(' ').filter(Boolean), hit = a => { const t = plain(a[0] + ' ' + a[2]); return w.every(x => (' ' + t).includes(' ' + x)); }, name = xq.trim(), u = w.length ? [] : usual();
   const g = ACTS.map(([h, l]) => [h, l.filter(a => !w.length || hit(a))]).filter(x => x[1].length), exact = ACTS.some(x => x[1].some(a => a[0].toLowerCase() === name.toLowerCase()));
-  $('#x-res').innerHTML = (u.length ? `<h3 style="margin-top:14px">Your usual</h3>${u.map(x => actRow(x.n, `${r0(x.min)} min, ${EFF[x.lv].toLowerCase()}`, x.id, `<button class="plus" data-a="actFast" data-v="${x.id}" aria-label="Add ${esc(x.n)}, ${r0(x.min)} minutes, now">+</button>`)).join('')}` : '')
+  $('#x-res').innerHTML = (u.length ? `<h3 style="margin-top:14px">Your usual</h3>${u.map(x => actRow(x.n, `${r0(x.min)} min, ${EFF[x.lv].toLowerCase()}`, x.id, `<button class="plus" data-a="actFast" data-v="${esc(x.id)}" aria-label="Add ${esc(x.n)}, ${r0(x.min)} minutes, now">+</button>`)).join('')}` : '')
     + g.map(([h, l]) => `<h3 style="margin-top:14px">${h}</h3>${l.map(a => actRow(a[0])).join('')}`).join('') + (name && !exact ? `<button class="go wide" style="margin-top:16px" data-a="actPick" data-v="${esc(name)}">Add "${esc(name)}" myself</button>` : '');
 }
 const actSheet = () => ({ title: 'Add activity', after: actList, body: `<input id="x-q" type="search" placeholder="Search, or name your own" aria-label="Search activities" autocomplete="off" value="${esc(xq)}"><div id="x-res"></div>` });
@@ -631,7 +635,7 @@ const A = {
   undo() { undo?.(); $('#toast').hidden = true; },
   repeat(m) { const l = entries(shift(cur, -1)).filter(e => e.meal === m).map(e => ({ ...JSON.parse(JSON.stringify(e)), id: uid() })); (S.log[cur] ||= []).push(...l); save(); render(); },
   star(v, b) { const i = S.foods.findIndex(x => x.id === P.food.id); if (i < 0) S.foods.push({ ...strip(P.food), fav: 1 }); else { const f = S.foods[i]; f.fav = f.fav ? 0 : 1; if (!f.fav && !f.own && !f.items) S.foods.splice(i, 1); } save(); const on = S.foods.some(x => x.id === P.food.id && x.fav); b.textContent = on ? '★ Favorite' : '☆ Favorite'; b.setAttribute('aria-pressed', on); },
-  online, scan() { push(scanSheet); }, label() { push(labelSheet); }, quick() { push(quickSheet); }, snap() { $('#snapFile').click(); }, labelPhoto() { $('#labelFile').click(); },
+  online, scan() { push(scanSheet); }, label() { push(labelSheet); }, quick() { push(quickSheet); }, snap() { $('#snapFile').click(); }, labelPhoto() { if (PREVIEW) return toast('Label reading works in the installed app.'); $('#labelFile').click(); },
   newFood() { foodForm({ name: stack.length ? q.trim() : '' }); },
   missing() { const m = q.trim(); if (m && !S.miss.includes(m)) { S.miss.push(m); save(); results(); toast('Added to the missing list in My foods'); } },
   unmiss(v) { S.miss.splice(+v, 1); save(); render(); },
@@ -714,7 +718,7 @@ document.addEventListener('change', async e => {
   }
   if (t.id === 'labelFile') readLabel(file);
   if (t.id === 'snapFile') { try { const c = await picture(file, 1600), code = await decode(c.getContext('2d').getImageData(0, 0, c.width, c.height)); if (code) lookup(code); else toast('No barcode found in that photo. Try closer, or type the number.'); } catch (x) { toast("Couldn't read that photo."); } }
-  if (t.id === 's-file') { try { const o = JSON.parse(await file.text()); if (o.v !== 1 || typeof o.log !== 'object') throw 0; const old = S; S = merge(o); S.set.key ||= old.set.key; save(); render(); toast('Backup restored', 'Undo', () => { S = old; save(); render(); }); } catch (x) { toast("That file isn't a Plateful backup."); } }
+  if (t.id === 's-file') { try { const o = JSON.parse(await file.text()); if (o.v !== 1 || typeof o.log !== 'object') throw 0; const old = S; S = merge(clean(o)); S.set.key ||= old.set.key; save(); render(); toast('Backup restored', 'Undo', () => { S = old; save(); render(); }); } catch (x) { toast("That file isn't a Plateful backup."); } }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; const t = today(); if (t !== lastToday) { if (cur === lastToday) cur = t; lastToday = t; if (!stack.length) render(); } });
 
