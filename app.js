@@ -123,7 +123,7 @@ function vToday() {
   <div class="week">${week(cur).map(k => { const n = entries(k).length, u = n && usage(k); return `<button data-a="goto" data-v="${k}" ${k > shift(now, 13) ? 'disabled' : ''} ${k === cur ? 'aria-current="date"' : ''} aria-label="${day(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${n ? (k > now ? ', planned' : ', logged') : ''}"><span>${day(k).toLocaleDateString(undefined, { weekday: 'narrow' })}</span><b>${day(k).getDate()}</b><i class="${!n ? '' : k > now ? 'plan' : u.wk ? 'some' : 'in'}"></i></button>`; }).join('')}</div>
   ${S.set.target ? `<div class="seg" role="group" aria-label="Main number"><button data-a="mode" data-v="pts" aria-pressed="${pts()}">Points</button><button data-a="mode" data-v="kcal" aria-pressed="${!pts()}">Calories</button></div>` + plate(L, st) : `<form id="setup" class="stackv" style="padding:30px 6px"><h1 style="font-size:38px;line-height:1.05">What's your daily calorie target?</h1><input id="f-first" type="number" inputmode="numeric" min="1" placeholder="Calories per day" aria-label="Calories per day" style="background:#fff;color:#2b1320" required><button class="go" style="background:var(--b);color:#2b1320">Start tracking</button><button type="button" style="background:#ffffff24;font-weight:700" data-a="calc">Work it out from height and weight</button><p style="color:#f3d3e0;font-size:14px">A doctor or dietitian can help pick a number. You can change it any time in Settings.</p></form>`}
   ${S.set.target ? `<div class="tiles"><div><b>${r0(st.actLeft)}</b><span>Activity left</span></div><div><b>${sc == null ? '–' : sc + '/10'}</b><span>Score</span></div><div><b>${S.set.week ? r0(st.weekLeft) : '–'}</b><span>Weekly extra</span></div></div>
-  <div class="macros">${[['Protein', t.p, goal('p'), ' g'], ['Carbs', t.c, goal('c'), ' g'], ['Fat', t.f, goal('f'), ' g'], ['Added sugar', L.reduce((a, e) => a + (addG(e) || 0), 0), ADD_LIMIT(), ' g'], ['Calories', t.k, S.set.target, '']].map(([n, v, g, x]) => `<div><span>${n}</span><div class="bar"><i style="width:${g ? Math.min(100, v / g * 100) : 0}%${n === 'Added sugar' && g && v > g ? ';background:var(--d)' : ''}"></i></div><b>${r0(v)}${n === 'Added sugar' && noSug(L) ? '+' : ''}</b><span>${g ? `of ${r0(g)}${x}` : 'g so far'}</span></div>`).join('')}</div>
+  <div class="macros">${[['Protein', t.p, goal('p'), ' g', 'p'], ['Carbs', t.c, goal('c'), ' g', 'c'], ['Fat', t.f, goal('f'), ' g', 'f'], ['Added sugar', L.reduce((a, e) => a + (addG(e) || 0), 0), ADD_LIMIT(), ' g', 'add'], ['Calories', t.k, S.set.target, '', 'k']].map(([n, v, g, x, id]) => `<button type="button" class="mac" data-a="why" data-v="${id}" aria-label="${n}: see which foods it came from"><span>${n}</span><div class="bar"><i style="width:${g ? Math.min(100, v / g * 100) : 0}%${n === 'Added sugar' && g && v > g ? ';background:var(--d)' : ''}"></i></div><b>${r0(v)}${n === 'Added sugar' && noSug(L) ? '+' : ''}</b><span>${g ? `of ${r0(g)}${x}` : 'g so far'}</span></button>`).join('')}</div>
   ${noSug(L) ? `<p style="color:#f3d3e0;font-size:13px;margin-top:8px;text-align:center">+ ${noSug(L)} ${noSug(L) === 1 ? 'food has' : 'foods have'} no added sugar listed, so the real total may be higher.</p>` : ''}` : ''}
   <div class="foot">${S.set.streak && run ? `<span>${r0(run)} ${run === 1 ? 'day' : 'days'} logged in a row</span>` : '<span></span>'}<button data-a="scanNow">Scan barcode</button></div></div>
   ${S.sample ? `<section><div class="card row"><span class="x soft">Sample day, so you can look around. Camera scanning and the online food databases work only in the installed app.</span><button class="alt" data-a="wipeSample">Clear</button></div></section>` : ''}
@@ -143,6 +143,19 @@ function vToday() {
 }
 /* notes for later: shown under the day's meals, and at the top once their day comes */
 let M = null, memoDraft = '';
+// which foods made up one of the day's totals
+const WHY = { p: ['Protein', ' g'], c: ['Carbs', ' g'], f: ['Fat', ' g'], add: ['Added sugar', ' g'], k: ['Calories', ''] };
+const whySheet = id => () => {
+  const [name, u] = WHY[id], L = entries(cur), val = e => id === 'add' ? addG(e) : id === 'k' ? eat(e).k ?? null : eat(e)[id] ?? null;
+  const known = L.map(e => [e, val(e)]).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1]), none = L.filter(e => val(e) == null), tot = known.reduce((a, [, v]) => a + v, 0);
+  const meal = m => (MEALS.find(x => x[0] === m) || [, ''])[1], n1 = v => v > 0 && v < 1 ? '<1' : r0(v);
+  const row = (e, v) => `<button class="item" data-a="edit" data-v="${esc(e.id)}"><span class="x"><span class="nm">${esc(e.food.name)}</span><span class="soft">${esc(amount(e))}${meal(e.meal) ? ', ' + meal(e.meal) : ''}</span></span><span class="k" style="text-align:right">${v == null ? '<span class="soft">not listed</span>' : `<b>${n1(v)}${u}</b>${tot > 0 && known.length > 1 ? `<br><span class="soft">${v / tot < .005 ? '<1' : Math.round(v / tot * 100)}%</span>` : ''}`}</span></button>`;
+  return { title: `${name}, ${cur === today() ? 'today' : day(cur).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`, body: !L.length ? '<p>Nothing logged yet.</p>' : `
+  <p class="soft">${r0(tot)}${u} in all${id === 'k' ? ' calories' : ''}, highest first. Tap a food to change it.</p>
+  ${known.filter(([, v]) => v > 0).map(([e, v]) => row(e, v)).join('') || `<p style="margin-top:10px">None of today's foods have any ${name.toLowerCase()}.</p>`}
+  ${none.length ? `<h3 style="margin:18px 0 6px">${name} not listed</h3>${none.map(e => row(e, null)).join('')}` : ''}
+  ${known.some(([, v]) => !v) ? `<p class="soft" style="margin-top:14px">${known.filter(([, v]) => !v).length} more ${known.filter(([, v]) => !v).length === 1 ? 'food has' : 'foods have'} none.</p>` : ''}` };
+};
 const memoDue = () => S.memo.filter(m => m.d && m.d === cur);
 // a dated note belongs to its day: once that day has passed it shows only when looking back at it
 const memoRow = m => `<div class="row"><button class="item x" data-a="memo" data-v="${esc(m.id)}"><span class="x"><span class="nm" style="white-space:pre-wrap">${esc(m.t)}</span>${m.d ? `<span class="soft">For ${day(m.d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>` : ''}</span></button><button class="alt" data-a="memoDone" data-v="${esc(m.id)}" aria-label="Done: ${esc(m.t)}">Done</button></div>`;
@@ -650,6 +663,7 @@ const A = {
   add(v) { if (side === 'fit') { side = 'food'; view = 'today'; render(); } if (view !== 'today') cur = today(); meal = v || mealNow(); q = ''; pick = null; stack = []; push(addSheet); },
   open(v) { const f = byId(v); if (f) { if (!stack.length) { cur = today(); meal = mealNow(); } portion(f); } },
   fast(v) { const f = byId(v), l = recents().find(e => e.food.id === v), sv = l && allSv(f).find(s => s.l === l.sv.l), s = sv || f.sv[0], n = sv ? l.qty : 1; if (pick) { const cb = pick; pick = null; cb({ food: strip(f), sv: s, qty: n }); stack.pop(); return draw(); } put(f, s, n, meal); results(); },
+  why(v) { if (WHY[v]) push(whySheet(v)); },
   edit(v) { const e = entries(cur).find(x => x.id === v); if (e) { stack = []; portion(e.food, e); } },
   log() {
     if (!(P.qty > 0)) return toast('Enter an amount above zero.');
