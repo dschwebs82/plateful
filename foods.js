@@ -29,6 +29,21 @@ const BASIC = [
 ['Naan (Indian bread)',311,11.1,50.2,7.3,5.2,3.7,3.2,508,'1 piece (90 g)',90,0],
 ['Roti or chapati (Indian bread)',292,6.7,45,8.3,8.3,5,1.5,223,'1 piece (60 g)',60,0],
 ['Sugar cookie',464,5.4,67.3,19.6,1.3,27.3,8,385,'1 medium (30 g)',30,0],
+['Puri (fried Indian bread)',409,6.8,39.2,24.9,3.5,.3,3.3,169,'1 puri (36 g)',36,0],
+['Bhatura (fried Indian bread)',354,6.2,40.7,18.5,1.5,1,2.3,385,'1 bhatura (65 g)',65,0],
+['Paratha (pan-fried Indian bread)',326,6.6,44.3,13.1,4,1,5.9,400,'1 paratha (70 g)',70,0],
+['Frosted sugar cookie',421,2.6,68.4,15.8,.8,42.1,5,250,'1 cookie (38 g)',38,0],
+['Thumbprint cookie (jam-filled)',476,4.8,61.9,23.8,.5,28.6,14.3,357,'1 cookie (21 g)',21,0],
+['Chocolate chip cookie',481,5.5,64.1,24.7,2.4,32,7.5,350,'1 medium (30 g)',30,0],
+['Oatmeal cookie',450,6.2,68.7,18.1,2.8,30,4.5,380,'1 medium (30 g)',30,0],
+['Oatmeal raisin cookie',441,5.9,69.5,15.7,3.3,35,3,380,'1 medium (30 g)',30,0],
+['Peanut butter cookie',473,8.9,58.1,23.8,2.1,28.6,4.5,400,'1 medium (30 g)',30,0],
+['Peanut butter cookie, chocolate-coated',562,8.1,52.9,35.3,3.5,30.9,15,371,'2 cookies (25 g)',25,0],
+['Shortbread cookie',502,6.1,64.5,24.1,1.8,20,6.1,450,'2 cookies (16 g)',16,0],
+['Gingersnap cookie',416,5.6,76.9,9.8,2.2,19.9,2.5,555,'2 cookies (14 g)',14,0],
+['Molasses cookie',430,5.6,73.8,12.8,1,17.6,3.2,459,'1 medium (30 g)',30,0],
+['Chocolate sandwich cookie, creme filled',464,5.2,71,19.1,2.9,38,6,400,'1 cookie (11 g)',11,0],
+['Fig bar cookie',348,3.7,70.9,7.3,4.6,41,1.1,350,'1 bar (16 g)',16,0],
 ['Tortilla, flour',312,8.2,50.4,8,3.5,3.7,2.8,740,'1 (8 inch)',49,0],
 ['Egg, large',143,12.6,.7,9.5,0,.4,3.1,142,'1 egg',50,1],
 ['Chicken breast, cooked',165,31,0,3.6,0,0,1,74,'3 oz',85,1],
@@ -75,7 +90,7 @@ const BASIC = [
 ['Salsa',29,1.5,6.7,.2,1.9,4,0,711,'2 tbsp',32,0]
 ].map((a,i)=>({id:'b'+i,name:a[0],brand:'Typical values',n:{k:a[1],p:a[2],c:a[3],f:a[4],fib:a[5],sug:a[6],sat:a[7],na:a[8]},sv:[{l:a[9],g:a[10]}],whole:!!a[11]}));
 // Added sugar per 100 g for the common foods that aren't whole foods, estimated from typical labels. Whole foods have none.
-const ADDED = { 'Pasta, cooked': 0, 'Bread, whole wheat': 3.5, 'Bread, white': 4.5, 'Naan (Indian bread)': 1, 'Roti or chapati (Indian bread)': 0, 'Sugar cookie': 27.3, 'Tortilla, flour': 2, 'Turkey, sliced deli': 1.8, 'Bacon, cooked': 0, 'Peanut butter': 6.3, 'Cheddar cheese': 0, 'Mozzarella, part skim': 0, 'Butter': 0, 'Olive oil': 0, 'Mayonnaise': 0, 'Ranch dressing': 3.3, 'Ketchup': 18, 'Sugar': 99.8, 'Honey': 82.1, 'Orange juice': 0, 'Cola': 10.6, 'Beer, regular': 0, 'Wine, red': 0, 'Pizza, cheese': 1.5, 'French fries': 0, 'Potato chips': 0, 'Dark chocolate, 70-85%': 24, 'Ice cream, vanilla': 15, 'Hummus': 0, 'Salsa': 0 };
+const ADDED = { 'Pasta, cooked': 0, 'Bread, whole wheat': 3.5, 'Bread, white': 4.5, 'Naan (Indian bread)': 1, 'Roti or chapati (Indian bread)': 0, 'Sugar cookie': 27.3, 'Puri (fried Indian bread)': 0, 'Bhatura (fried Indian bread)': 0, 'Paratha (pan-fried Indian bread)': 0, 'Frosted sugar cookie': 42.1, 'Thumbprint cookie (jam-filled)': 28.6, 'Chocolate chip cookie': 32, 'Oatmeal cookie': 30, 'Oatmeal raisin cookie': 24, 'Peanut butter cookie': 27, 'Peanut butter cookie, chocolate-coated': 30, 'Shortbread cookie': 20, 'Gingersnap cookie': 19.9, 'Molasses cookie': 17.6, 'Chocolate sandwich cookie, creme filled': 38, 'Fig bar cookie': null,  'Tortilla, flour': 2, 'Turkey, sliced deli': 1.8, 'Bacon, cooked': 0, 'Peanut butter': 6.3, 'Cheddar cheese': 0, 'Mozzarella, part skim': 0, 'Butter': 0, 'Olive oil': 0, 'Mayonnaise': 0, 'Ranch dressing': 3.3, 'Ketchup': 18, 'Sugar': 99.8, 'Honey': 82.1, 'Orange juice': 0, 'Cola': 10.6, 'Beer, regular': 0, 'Wine, red': 0, 'Pizza, cheese': 1.5, 'French fries': 0, 'Potato chips': 0, 'Dark chocolate, 70-85%': 24, 'Ice cream, vanilla': 15, 'Hummus': 0, 'Salsa': 0 };
 for (const f of BASIC) f.n.add = f.whole ? 0 : ADDED[f.name] ?? null;
 
 // Grocery items with values from package labels as listed by stores and nutrition sites (Dec 2026). Labels change, so the package wins.
