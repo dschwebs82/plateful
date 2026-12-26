@@ -5,6 +5,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 const num = v => { const x = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(x) && x >= 0 ? x : null; };
 const r0 = x => Math.round(x || 0).toLocaleString();
 const r1 = x => +(x || 0).toFixed(1);
+// the day a note was written, from its id (notes from before each note had a day)
+const madeOn = id => { const t = parseInt(String(id).slice(0, 8), 36); return t > 1.6e12 && t < 4e12 ? key(new Date(t)) : today(); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const key = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const day = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -18,7 +20,7 @@ const NUT = ['k', 'p', 'c', 'f', 'fib', 'sug', 'add', 'sat', 'na'];
 /* ---------- storage ---------- */
 const STORE = 'plateful.v1';
 const blank = () => ({ v: 1, set: { target: null, back: 50, unit: 'lb', key: '', mode: 'pts', week: 0, goal: {}, carry: null, streak: 1, body: {}, tips: 1, first: 0 }, foods: [], log: {}, health: {}, weight: {}, miss: [], hist: null, hz: null, memo: [], acts: {}, fit: blankFit() });
-function merge(o) { const b = blank(); return { ...b, ...o, memo: Array.isArray(o.memo) ? o.memo : [], acts: o.acts && typeof o.acts === 'object' ? o.acts : {}, fit: { ...b.fit, ...(o.fit || {}) }, set: { ...b.set, ...(o.set || {}) } }; }
+function merge(o) { const b = blank(); return { ...b, ...o, memo: Array.isArray(o.memo) ? o.memo.map(m => m && !m.d ? { ...m, d: madeOn(m.id) } : m) : [], acts: o.acts && typeof o.acts === 'object' ? o.acts : {}, fit: { ...b.fit, ...(o.fit || {}) }, set: { ...b.set, ...(o.set || {}) } }; }
 // a restored file is checked: only names, brands, servings and notes may hold special characters
 const FREE = ['name', 'brand', 'kw', 'l', 't', 'n', 'miss'], bare = x => String(x).replace(/[<>"'`&]/g, '');
 const clean = (v, k) => typeof v === 'string' ? (FREE.includes(k) ? v : bare(v)) : Array.isArray(v) ? v.map(x => clean(x, k)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([a, b]) => [bare(a), clean(b, a)])) : v;
@@ -127,7 +129,6 @@ function vToday() {
   ${noSug(L) ? `<p style="color:#f3d3e0;font-size:13px;margin-top:8px;text-align:center">+ ${noSug(L)} ${noSug(L) === 1 ? 'food has' : 'foods have'} no added sugar listed, so the real total may be higher.</p>` : ''}` : ''}
   <div class="foot">${S.set.streak && run ? `<span>${r0(run)} ${run === 1 ? 'day' : 'days'} logged in a row</span>` : '<span></span>'}<button data-a="scanNow">Scan barcode</button></div></div>
   ${S.sample ? `<section><div class="card row"><span class="x soft">Sample day, so you can look around. Camera scanning and the online food databases work only in the installed app.</span><button class="alt" data-a="wipeSample">Clear</button></div></section>` : ''}
-  ${memoDue().length ? `<section><div class="card"><h2>Don't forget</h2>${memoDue().map(memoRow).join('')}</div></section>` : ''}
   ${S.set.target && S.set.tips && cur === now && st.over > 0 && S.hush !== now ? ideas() : ''}
   <section style="padding-top:6px">${MEALS.map(([m, name]) => {
     const l = L.filter(e => e.meal === m), prev = !l.length && entries(shift(cur, -1)).some(e => e.meal === m);
@@ -139,7 +140,7 @@ function vToday() {
   <div class="two" style="margin-top:8px"><div><b class="big" style="font-size:30px">${h.steps == null ? '–' : r0(h.steps)}</b><div class="soft">steps</div></div><div><b class="big" style="font-size:30px">${h.burned == null && !extraAct(cur) ? '–' : r0(burned(cur))}</b><div class="soft">active calories, ${S.set.back}% added back</div></div></div>${extraAct(cur) && h.burned != null ? `<p class="soft" style="margin-top:8px">${r0(h.burned)} from Fitbit plus ${r0(extraAct(cur))} you added.</p>` : ''}
   ${(S.acts[cur] || []).length ? `<div style="margin-top:8px">${S.acts[cur].map(x => `<button class="item" data-a="actEdit" data-v="${esc(x.id)}"><span class="x"><span class="nm">${esc(x.n)}</span><span class="soft">${r0(x.min)} min, ${EFF[x.lv].toLowerCase()}${x.worn ? ', in the Fitbit number' : ''}</span></span><span class="k">${r0(x.k)} cal</span></button>`).join('')}</div>` : ''}
   <button class="${cur === now ? 'alt' : 'go'} wide" style="margin-top:14px${cur === now ? ';background:var(--bg);font-weight:700' : ''}" data-a="act">Add activity</button>${cur === now ? fitBtn() : ''}</div></section>`}
-  <section><div class="row"><h2 class="x">Notes</h2><button class="plus" data-a="memo" aria-label="Add a note">+</button></div>${(l => l.length ? l.map(memoRow).join('') : `<p class="soft" style="margin-top:4px">${S.memo.length ? 'No other notes.' : 'Foods to try, things to buy, anything to remember.'}</p>`)(S.memo.filter(m => !memoDue().includes(m) && !(m.d && m.d < today())))}</section>`;
+  <section><div class="row"><h2 class="x">Notes${cur === today() ? '' : ` for ${day(cur).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`}</h2><button class="plus" data-a="memo" aria-label="Add a note">+</button></div>${(l => l.length ? l.map(memoRow).join('') : `<p class="soft" style="margin-top:4px">${S.memo.length ? 'No notes for this day.' : 'Anything you want to remember about this day.'}</p>`)(memoDue())}</section>`;
 }
 /* notes for later: shown under the day's meals, and at the top once their day comes */
 let M = null, memoDraft = '';
@@ -156,10 +157,10 @@ const whySheet = id => () => {
   ${none.length ? `<h3 style="margin:18px 0 6px">${name} not listed</h3>${none.map(e => row(e, null)).join('')}` : ''}
   ${known.some(([, v]) => !v) ? `<p class="soft" style="margin-top:14px">${known.filter(([, v]) => !v).length} more ${known.filter(([, v]) => !v).length === 1 ? 'food has' : 'foods have'} none.</p>` : ''}` };
 };
-const memoDue = () => S.memo.filter(m => m.d && m.d === cur);
-// a dated note belongs to its day: once that day has passed it shows only when looking back at it
-const memoRow = m => `<div class="row"><button class="item x" data-a="memo" data-v="${esc(m.id)}"><span class="x"><span class="nm" style="white-space:pre-wrap">${esc(m.t)}</span>${m.d ? `<span class="soft">For ${day(m.d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>` : ''}</span></button><button class="alt" data-a="memoDone" data-v="${esc(m.id)}" aria-label="Done: ${esc(m.t)}">Done</button></div>`;
-const memoSheet = () => ({ title: M ? 'Edit note' : 'New note', after: () => $('#m-text').focus(), body: `<form id="mform" class="stackv"><label>Note<textarea id="m-text" rows="5" required>${esc(M ? M.t : memoDraft)}</textarea></label><label>Remind on the Today screen (optional)<input id="m-day" type="date" style="min-width:0" value="${esc(M?.d || '')}"></label><p class="soft">Pick a day and the note shows at the top of the Today screen on that day only. After that day it stays with that day's log. The app doesn't send alerts.</p><button class="go">Save note</button>${M ? `<button type="button" class="alt" data-a="memoDone" data-v="${esc(M.id)}">Delete note</button>` : ''}</form>` });
+// each note belongs to one day and shows only on that day
+const memoDue = () => S.memo.filter(m => m.d === cur);
+const memoRow = m => `<div class="row"><button class="item x" data-a="memo" data-v="${esc(m.id)}"><span class="x"><span class="nm" style="white-space:pre-wrap">${esc(m.t)}</span></span></button></div>`;
+const memoSheet = () => ({ title: M ? 'Edit note' : 'New note', after: () => $('#m-text').focus(), body: `<form id="mform" class="stackv"><label>Note<textarea id="m-text" rows="5" required>${esc(M ? M.t : memoDraft)}</textarea></label><label>Day<input id="m-day" type="date" style="min-width:0" required value="${esc(M?.d || cur)}"></label><p class="soft">The note is saved with this day and shows only on it. Change the day to move it.</p><button class="go">Save note</button>${M ? `<button type="button" class="alt" data-a="memoDone" data-v="${esc(M.id)}">Delete note</button>` : ''}</form>` });
 // A link, not script navigation: iPhone opens another app most reliably from a direct tap on a link.
 const syncBtn = t => PREVIEW ? `<button class="go wide" style="margin-top:14px" data-a="sync">${t}</button>`
   : `<a class="go wide" style="margin-top:14px;min-height:48px;border-radius:12px;display:grid;place-items:center;text-decoration:none" href="shortcuts://run-shortcut?name=Plateful" data-a="sync">${t}</a>`;
@@ -748,7 +749,7 @@ document.addEventListener('submit', e => {
     const o = { id: X.id || uid(), n: X.n, min: X.min, lv: X.lv, k: Math.round(X.k || 0), worn: X.worn };
     if (X.id) { Object.assign(S.acts[cur].find(y => y.id === X.id), o); save(); done(); toast('Saved'); } else putAct(o);
   }
-  if (id === 'mform') { const t = $('#m-text').value.trim(), d = $('#m-day').value || null; if (!t) return; if (M) Object.assign(M, { t, d }); else { S.memo.unshift({ id: uid(), t, d }); memoDraft = ''; } save(); done(); toast('Note saved'); }
+  if (id === 'mform') { const t = $('#m-text').value.trim(), d = $('#m-day').value || cur; if (!t) return; if (M) Object.assign(M, { t, d }); else { S.memo.unshift({ id: uid(), t, d }); memoDraft = ''; } save(); done(); toast('Note saved'); }
   if (id === 'wform') { const w = num($('#f-w').value); if (w) { S.weight[today()] = w; save(); render(); } }
 });
 document.addEventListener('input', e => {

@@ -26,6 +26,9 @@ const BASIC = [
 ['Oatmeal, cooked in water',71,2.5,12,1.5,1.7,.3,.3,4,'1 cup',234,1],
 ['Bread, whole wheat',252,12.5,42.7,3.5,6,4.3,.7,455,'1 slice',32,0],
 ['Bread, white',266,8.9,49.4,3.3,2.7,5.7,.7,490,'1 slice',25,0],
+['Naan (Indian bread)',311,11.1,50.2,7.3,5.2,3.7,3.2,508,'1 piece (90 g)',90,0],
+['Roti or chapati (Indian bread)',292,6.7,45,8.3,8.3,5,1.5,223,'1 piece (60 g)',60,0],
+['Sugar cookie',464,5.4,67.3,19.6,1.3,27.3,8,385,'1 medium (30 g)',30,0],
 ['Tortilla, flour',312,8.2,50.4,8,3.5,3.7,2.8,740,'1 (8 inch)',49,0],
 ['Egg, large',143,12.6,.7,9.5,0,.4,3.1,142,'1 egg',50,1],
 ['Chicken breast, cooked',165,31,0,3.6,0,0,1,74,'3 oz',85,1],
@@ -72,7 +75,7 @@ const BASIC = [
 ['Salsa',29,1.5,6.7,.2,1.9,4,0,711,'2 tbsp',32,0]
 ].map((a,i)=>({id:'b'+i,name:a[0],brand:'Typical values',n:{k:a[1],p:a[2],c:a[3],f:a[4],fib:a[5],sug:a[6],sat:a[7],na:a[8]},sv:[{l:a[9],g:a[10]}],whole:!!a[11]}));
 // Added sugar per 100 g for the common foods that aren't whole foods, estimated from typical labels. Whole foods have none.
-const ADDED = { 'Pasta, cooked': 0, 'Bread, whole wheat': 3.5, 'Bread, white': 4.5, 'Tortilla, flour': 2, 'Turkey, sliced deli': 1.8, 'Bacon, cooked': 0, 'Peanut butter': 6.3, 'Cheddar cheese': 0, 'Mozzarella, part skim': 0, 'Butter': 0, 'Olive oil': 0, 'Mayonnaise': 0, 'Ranch dressing': 3.3, 'Ketchup': 18, 'Sugar': 99.8, 'Honey': 82.1, 'Orange juice': 0, 'Cola': 10.6, 'Beer, regular': 0, 'Wine, red': 0, 'Pizza, cheese': 1.5, 'French fries': 0, 'Potato chips': 0, 'Dark chocolate, 70-85%': 24, 'Ice cream, vanilla': 15, 'Hummus': 0, 'Salsa': 0 };
+const ADDED = { 'Pasta, cooked': 0, 'Bread, whole wheat': 3.5, 'Bread, white': 4.5, 'Naan (Indian bread)': 1, 'Roti or chapati (Indian bread)': 0, 'Sugar cookie': 27.3, 'Tortilla, flour': 2, 'Turkey, sliced deli': 1.8, 'Bacon, cooked': 0, 'Peanut butter': 6.3, 'Cheddar cheese': 0, 'Mozzarella, part skim': 0, 'Butter': 0, 'Olive oil': 0, 'Mayonnaise': 0, 'Ranch dressing': 3.3, 'Ketchup': 18, 'Sugar': 99.8, 'Honey': 82.1, 'Orange juice': 0, 'Cola': 10.6, 'Beer, regular': 0, 'Wine, red': 0, 'Pizza, cheese': 1.5, 'French fries': 0, 'Potato chips': 0, 'Dark chocolate, 70-85%': 24, 'Ice cream, vanilla': 15, 'Hummus': 0, 'Salsa': 0 };
 for (const f of BASIC) f.n.add = f.whole ? 0 : ADDED[f.name] ?? null;
 
 // Grocery items with values from package labels as listed by stores and nutrition sites (Dec 2026). Labels change, so the package wins.
